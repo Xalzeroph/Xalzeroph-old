@@ -4,7 +4,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {hash} from './profile-platform-utils.mjs';
-import {fmt,units,svg as makeSvg,surfaceFrame,domainTheme} from './profile-render-primitives.mjs';
+import {fmt,units,svg as makeSvg} from './profile-render-primitives.mjs';
 import {PROFILE_SECTIONS} from './profile-sections.mjs';
 import {scheduleColony,radiusOf,visualFacing} from './profile-naiwa-planner.mjs';
 import {PROFILE_FRAME_STYLE,PROFILE_TYPOGRAPHY,PROFILE_NATIVE_LAYOUT} from './profile-visual-contracts.mjs';
@@ -104,27 +104,32 @@ function projectSurface(entry,svg,viewport,envelope,unit,theme){
   const displayWidth=entry.transport==='full'?policy.readingWidth[viewport]:width?Number(width):entry.transport==='inline'?d.w:height?d.w*Number(height)/d.h:d.w;
   const size=d.w*pixels/displayWidth;
   if(entry.chapter){
-   // Preserve the existing chapter typography and artwork. When a
-   // centered full-size resident needs clearance, extend only its frame.
-   const {w}=d,scale=size/unit,F=PROFILE_FRAME_STYLE.chapter,center=w/2;
+   // Chapter art is the layout authority. Choose the center-nearest
+   // resident anchor in the existing floor band; never resize the panel.
+   const {w,h}=d,scale=size/unit,F=PROFILE_FRAME_STYLE.chapter;
    const half=envelope.halfWidth*scale,up=envelope.height*scale,down=envelope.bottom*scale;
-   let clearance=F.inset;
+   const y=h-F.inset-down,lo=F.inset+half,hi=w-F.inset-half;
+   const occupied=[];
    for(const m of svg.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/g)){
     const attr=k=>m[1].match(new RegExp('\\b'+k+'="([^"]+)"'))?.[1];
-    const x=Number(attr('x')),y=Number(attr('y')),font=Number(attr('font-size'));
-    if(!Number.isFinite(x)||!Number.isFinite(y)||!font)continue;
+    const x=Number(attr('x')),baseline=Number(attr('y')),font=Number(attr('font-size'));
+    if(!Number.isFinite(x)||!Number.isFinite(baseline)||!font||baseline+font*.25<y-up||baseline-font>y+down)continue;
     const width=Number(attr('textLength'))||units(m[2].replace(/<[^>]*>/g,''))*font;
     const left=x-(attr('text-anchor')==='middle'?width/2:attr('text-anchor')==='end'?width:0);
-    if(left<center+half&&left+width>center-half)clearance=Math.max(clearance,y+font*.25);
+    occupied.push([left,left+width]);
    }
-   const h=Math.max(d.h,Math.ceil(clearance+up+down+F.inset));
-   if(h!==d.h){
-    const frame=surfaceFrame(w,h,domainTheme(theme,entry.chapter.domain),'chapter');
-    svg=svg.replace(/<defs><linearGradient id="frame-chapter-surface"[\s\S]*?<\/defs><g data-frame-role="chapter"[\s\S]*?<\/g>/,()=>frame)
-     .replace(/(<svg\b[^>]*\bheight=")[^"]+"/,(_,prefix)=>prefix+h+'"')
-     .replace(/viewBox="0 0 [\d.]+ [\d.]+"/,'viewBox="0 0 '+w+' '+h+'"');
-   }
-   return {svg,w,h,size,home:pose(center,h-F.inset-down,0,1)};
+   // The largest existing orbital circle describes the semantic glyph.
+   // Other decorative dots must not displace the resident.
+   const circles=[...svg.matchAll(/<circle\b[^>]*\bcx="([^"]+)"[^>]*\bcy="([^"]+)"[^>]*\br="([^"]+)"/g)].map(m=>m.slice(1).map(Number));
+   const glyph=circles.reduce((a,b)=>!a||b[2]>a[2]?b:a,null);
+   if(glyph&&glyph[1]+glyph[2]>=y-up&&glyph[1]-glyph[2]<=y+down)occupied.push([glyph[0]-glyph[2],glyph[0]+glyph[2]]);
+   // For piecewise-linear intersection cost, an optimum lies at a
+   // contact breakpoint or the preferred center. No coordinate table.
+   const clamp=x=>Math.max(lo,Math.min(hi,x));
+   const candidates=[clamp(w/2),lo,hi,...occupied.flatMap(([a,b])=>[clamp(a-half),clamp(a+half),clamp(b-half),clamp(b+half)])];
+   const overlap=x=>occupied.reduce((sum,[a,b])=>sum+Math.max(0,Math.min(x+half,b)-Math.max(x-half,a)),0);
+   candidates.sort((a,b)=>overlap(a)-overlap(b)||Math.abs(a-w/2)-Math.abs(b-w/2));
+   return {svg,w,h,size,home:pose(candidates[0],y,0,1)};
   }
   if(entry.transport!=='inline')return {svg,...d,size};
   // Keep the established label canvas exactly as authored. The ledge is
