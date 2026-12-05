@@ -500,14 +500,14 @@
       },
       "last": {
         "date": "2026-12-05",
-        "followers": 4,
+        "followers": 5,
         "following": 6,
         "publicRepos": 13,
         "repos": 7,
         "stars": 13,
-        "forks": 2,
+        "forks": 4,
         "active30": 3,
-        "contributions365": 2127,
+        "contributions365": 2148,
         "activeDays365": 49,
         "releases": 4,
         "externalPullRequests": 232,
@@ -523,7 +523,7 @@
           },
           "MCFig": {
             "stars": 1,
-            "forks": 0,
+            "forks": 1,
             "subscribers": 0,
             "openIssues": 0
           },
@@ -547,7 +547,7 @@
           },
           "Charterion": {
             "stars": 5,
-            "forks": 2,
+            "forks": 3,
             "subscribers": 0,
             "openIssues": 1
           },
@@ -718,7 +718,7 @@
         }
       },
       "starDelta": 1,
-      "followerDelta": 0,
+      "followerDelta": 1,
       "peakStars": 13,
       "peakContributions365": 2213
     }
@@ -887,14 +887,14 @@
       },
       "last": {
         "date": "2026-12-05",
-        "followers": 4,
+        "followers": 5,
         "following": 6,
         "publicRepos": 13,
         "repos": 7,
         "stars": 13,
-        "forks": 2,
+        "forks": 4,
         "active30": 3,
-        "contributions365": 2127,
+        "contributions365": 2148,
         "activeDays365": 49,
         "releases": 4,
         "externalPullRequests": 232,
@@ -910,7 +910,7 @@
           },
           "MCFig": {
             "stars": 1,
-            "forks": 0,
+            "forks": 1,
             "subscribers": 0,
             "openIssues": 0
           },
@@ -934,7 +934,7 @@
           },
           "Charterion": {
             "stars": 5,
-            "forks": 2,
+            "forks": 3,
             "subscribers": 0,
             "openIssues": 1
           },
@@ -1105,7 +1105,7 @@
         }
       },
       "starDelta": 2,
-      "followerDelta": -3,
+      "followerDelta": -2,
       "peakStars": 13,
       "peakContributions365": 8579
     }

@@ -1290,6 +1290,17 @@
       "dateKind": "observed",
       "observedAt": "2026-12-04",
       "topic": "data-visualization"
+    },
+    {
+      "id": "6a08e0d16d3003f34cdc",
+      "type": "ForkMilestone",
+      "key": "MCFig:1",
+      "occurredAt": "2026-12-05",
+      "dateKind": "observed",
+      "observedAt": "2026-12-05",
+      "repository": "MCFig",
+      "milestone": 1,
+      "forks": 1
     }
   ]
 }
