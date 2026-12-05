@@ -1025,7 +1025,7 @@ function footage(segments,manifest,motion){
  }
  return footageCache.get(segments);
 }
-function clipTracks(runs,indices,name,facing,c,total,selected,actor,actorMotion,delivery=c){
+function clipTracks(runs,indices,name,facing,total,selected,actor,actorMotion,delivery){
  const coordinate=i=>{const index=delivery.index?.[i]??i;return (delivery.x-(index%delivery.columns)*delivery.w)+' '+(delivery.y-Math.floor(index/delivery.columns)*delivery.h);};
  const actions=[],visible=[];
  for(const j of indices){
@@ -1073,15 +1073,15 @@ function compileActorProgram(size,actors,duration,manifest,motion,wardrobe){
  const body=actors.map(a=>{
   const {runs,actions}=footage(a.segments,manifest,motion),m=motionTracks(a.segments,duration),used=new Map();
   for(const [j,v] of runs.entries()){
-   const facing=visualFacing(v),key=v.clip+'|'+facing;
-   if(!used.has(key))used.set(key,{name:v.clip,facing,indices:[]});
+   const facing=visualFacing(v),delivery=wardrobe[a.role??'native']?.[v.clip]??manifest.clips[v.clip],key=delivery.file+'|'+facing;
+   if(!used.has(key))used.set(key,{name:v.clip,facing,delivery,indices:[]});
    used.get(key).indices.push(j);
   }
   const actor='<g data-naiwa-actor="'+a.id+'"'+(a.role?' data-naiwa-role="'+a.role+'"':'')+(a.anchored?' data-naiwa-anchored="true"':'')+' display="'+m.initial+'">'+m.display+
    '<g transform="translate('+m.p+')">'+m.translate+
    '<g transform="rotate('+m.r+')">'+m.rotate+
    '<g transform="scale('+scale+')"><ellipse cx="0" cy="0" rx="'+(manifest.clips.idle_belly.w*.42)+'" ry="'+fmt(manifest.clips.crawl.h*.065)+'" fill="#000" opacity="NAIWA_SHADOW"/>'+
-   [...used.values()].map(({name,facing,indices})=>clipTracks(runs,indices,name,facing,manifest.clips[name],duration,actions,a,m,wardrobe[a.role??'native']?.[name]??manifest.clips[name])).join('')+
+   [...used.values()].map(({name,facing,delivery,indices})=>clipTracks(runs,indices,name,facing,duration,actions,a,m,delivery)).join('')+
    '</g></g></g></g>';
   return actor.replace(/<(animate(?:Transform)?)\b(?![^>]*\bbegin=)/g,'<$1 begin="-'+sec(a.phase)+'s"');
  }).join('');
@@ -1218,9 +1218,9 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
  const dynamics={...policy,bodySpeed:model.bodySpeed,turnTime:model.turnTime,restTime:model.restTime,gaitPeriod:model.gaitPeriod,proneSourceFrame:down.sequence[settled]};
  const [motionHash,appearanceHash]=await Promise.all([assets.sourceHash('assets/naiwa/motion.json'),assets.sourceHash('assets/naiwa/appearance.json')]);
  // Only cache misses request encoded texture data, with shared in-flight reads.
- const atlasReads=new Map(),programs=new Map(),wardrobeDemand=new Map();
+ const atlasReads=new Map(),programs=new Map(),wardrobeDemand=new Map(),activeWardrobeDemand=new Map();
  let wardrobePromise;
- const wardrobe=()=>wardrobePromise??=prepareWardrobe(ROOT,wardrobeDemand);
+ const wardrobe=()=>wardrobePromise??=prepareWardrobe(ROOT,activeWardrobeDemand);
  const atlas=file=>{
   if(!atlasReads.has(file))atlasReads.set(file,fs.readFile(path.join(ROOT,'assets/naiwa',file)).then(data=>'data:image/webp;base64,'+data.toString('base64')));
   return atlasReads.get(file);
@@ -1461,7 +1461,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
     const pixelNeed=policy.readingPixels[viewport]*naiAppearance.raster.devicePixelRatio/manifest.unit;
     const textureLinks=collectWardrobe(actors,manifest,motion,wardrobeDemand,model.activity.palettes,pixelNeed);
     const used=actorClips(actors);
-    jobs.push({name,input:hash(JSON.stringify([naiwaSignature,s.input,manifest.unit,motionHash,appearanceHash,used.map(n=>[n,manifest.clips[n]]),actors,duration,textureLinks])),render:async()=>overlay(s.svg,s,actors,duration,manifest,atlas,theme,motion,programs,Object.keys(textureLinks).length?resolveWardrobe(textureLinks,await wardrobe()):{})});
+    jobs.push({name,input:hash(JSON.stringify([naiwaSignature,s.input,manifest.unit,motionHash,appearanceHash,used.map(n=>[n,manifest.clips[n]]),actors,duration,textureLinks])),prepare:()=>{for(const clips of Object.values(textureLinks))for(const id of Object.values(clips))activeWardrobeDemand.set(id,wardrobeDemand.get(id));},render:async()=>overlay(s.svg,s,actors,duration,manifest,atlas,theme,motion,programs,Object.keys(textureLinks).length?resolveWardrobe(textureLinks,await wardrobe()):{})});
    }
    worlds.push({file,viewport,theme,eligible,graph,activeSurfaces:surfaces.length,visitedSurfaces:actorsBySurface.size,surfaceTopology:surfaces.map(s=>({id:nodeId(s.entry),file:s.name,transport:s.entry.transport,source:s.entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme)?.name??null,label:s.entry.label??null,territory:s.territory,role:s.role,visited:actorsBySurface.has(s.name),activity:s.activity,depth:s.entry.depth,dimensions:[s.w,s.h],size:s.size,displayBodyPixels:policy.readingPixels[viewport],texturePixelNeed:policy.readingPixels[viewport]*naiAppearance.raster.devicePixelRatio/manifest.unit,ledge:s.ledge})),demography:{expected:demography.expected,residents:demography.resident,explorers:demography.explorers,probabilities:demography.probabilities},meetingSites:meetingSiteCount,gatheringCapacities,sharedDestinations,target,population:members.length,duration:precision(duration),socialScore:precision(socialSeconds),encounters,reactions,relationships:colony.relationships,idle:colony.idle,memory:colony.memory,radius,distribution,members:members.map(a=>({id:a.id,identity:a.identity,disposition:colony.dispositions.get(a.identity)??colony.dispositions.get(null),learned:colony.learned.get(a.identity),anchored:a.startPhase!==undefined,role:a.role,home:a.home,duration:precision(duration),phase:precision(a.phase),start:a.start,perches:a.perches,speed:a.speed,rest:a.rest,route:a.plan.map(p=>p.name),portals:a.portals})),perches:members.reduce((n,v)=>n+v.perches,0),surfaces:all});
 

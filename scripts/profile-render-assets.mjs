@@ -38,20 +38,26 @@ export function createAssetStore(ROOT){
  };
  const execute=async(jobs,signature)=>{
   const [previous,existing]=await Promise.all([prior,existingFiles]),next=new Map(),reused=new Set();
+  // Plan cache misses once before any render starts. Shared producers
+  // only receive demands from artifacts that will actually be regenerated.
+  const pending=[];
+  for(const job of jobs){
+   const {name}=job,key=jobKey(job,signature);
+   next.set(name,key);
+   if(previous[name]===key&&existing.has(name)){
+    generated.add(name);reused.add('assets/atelier/'+name);
+   }else pending.push(job);
+  }
+  for(const job of pending)job.prepare?.();
   let cursor=0,rendered=0;
   async function worker(){
-   while(cursor<jobs.length){
-    const {name,input,render}=jobs[cursor++];
-    const key=jobKey({name,input},signature);
-    next.set(name,key);
-    if(previous[name]===key&&existing.has(name)){
-     generated.add(name);reused.add('assets/atelier/'+name);continue;
-    }
+   while(cursor<pending.length){
+    const {name,render}=pending[cursor++];
     await save(name,await render());rendered++;
    }
   }
   const ioParallelism=Number(process.env.UV_THREADPOOL_SIZE)||4;
-  await Promise.all(Array.from({length:Math.min(jobs.length,availableParallelism(),ioParallelism)},worker));
+  await Promise.all(Array.from({length:Math.min(pending.length,availableParallelism(),ioParallelism)},worker));
   await write(cacheFile,JSON.stringify(Object.fromEntries([...next].sort(([a],[b])=>a.localeCompare(b))),null,2)+'\n');
   return {reused,rendered};
  };

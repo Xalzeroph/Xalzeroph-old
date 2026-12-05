@@ -481,6 +481,21 @@ def dress(im,role,pose,palette,density,observed):
         nominal=np.clip(cut*material_support*visibility,0,1)
         seed=coverage>.45
         if not seed.any():continue
+        if wrap:
+            # A sewn panel is a connected piece. A detached fragment
+            # created by a projected cut cannot float on a distant paw.
+            n,labels,stats,_=cv2.connectedComponentsWithStats(seed.astype(np.uint8),connectivity=8)
+            if n>2:
+                # Keep all components connected to the deep torso or a
+                # proximal sleeve; remove only anatomically detached islands.
+                anchor=(material_support>.88)&(observed['foreground']<.5)&seed
+                keep=np.zeros(n,dtype=bool);keep[labels[anchor]]=True
+                keep[0]=False
+                if not keep.any():keep[1+int(np.argmax(stats[1:,cv2.CC_STAT_AREA]))]=True
+                selected=keep[labels]
+                distance=cv2.distanceTransform((~selected).astype(np.uint8),cv2.DIST_L2,5)
+                coverage*=smooth(1.5,.5,distance)
+                seed=coverage>.45
         # Ease is proportional to the observed body scale and material
         # construction. Only connected cloth edges may extend off the body.
         thickness=max(.5,m['thickness']*scale)
