@@ -794,7 +794,7 @@
           },
           "material": "tailored",
           "pattern": [],
-          "front": 0
+          "front": 1
         },
         {
           "color": [
@@ -811,7 +811,7 @@
           },
           "material": "metal",
           "pattern": [],
-          "front": 0
+          "front": 1
         },
         {
           "color": [
@@ -828,7 +828,7 @@
           },
           "material": "metal",
           "pattern": [],
-          "front": 0
+          "front": 1
         }
       ],
       "crown": {

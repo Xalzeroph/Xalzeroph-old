@@ -205,7 +205,7 @@ def transport(prior,previous,previous_prior,back,forward,grid):
     out['front']=(prior['front']+weight*previous['front'])/(1+weight)
     return out
 
-def registered_poses(c,wanted):
+def registered_poses(c,wanted,reference):
     # Canonical source order is shared by aliases, reversed transitions and
     # all six characters. Bidirectional estimates avoid one-sided lag.
     sequence=list(dict.fromkeys(c['sequence']))
@@ -237,6 +237,7 @@ def registered_poses(c,wanted):
         velocity=geometries[nxt]['candidates'][path[nxt]]-geometries[prev]['candidates'][path[prev]]
         tangent=np.array([pose['axis'][1],-pose['axis'][0]])
         pose['sway']=float(np.tanh(np.dot(velocity,tangent)/max(pose['radius'],1.)))*min(1,k,len(sequence)-1-k)
+        pose['illumination']=reference
         yield i,pose
 
 # Every role is a stack of data-defined cut pieces, textile materials,
@@ -325,7 +326,7 @@ def surface(im,pose,density):
     # face and paws; all cut pieces share the foreground visibility field.
     core=(support>.65)&skin
     stat=lum[core] if core.any() else lum[skin]
-    ref=max(float(np.median(stat)),1e-5)
+    ref=pose['illumination']
     lo,hi=np.quantile(stat,[.06,.25])
     # Dark foreground details are preserved using local source contrast,
     # rather than a fixed yellow color or a per-animation occlusion rule.
@@ -361,8 +362,17 @@ def dress(im,role,pose,palette,density,observed):
     for layer in spec['layers']:
         m=style['materials'][layer['material']]
         visibility=1-layer['front']*(1-pose['front'])
-        nominal=np.clip(shape_field(layer['shape'],u,t,pose['front'])*support*visibility,0,1)
-        coverage=smooth(.08,.93,nominal)*occlusion*alpha
+        # Separate the material cut from the native foreground mask.
+        # A one-pixel signed-distance antialias ramp is sampled on the
+        # master raster rather than using a body-sized blurred edge.
+        cut=shape_field(layer['shape'],u,t,pose['front'])
+        region=(cut>.5)&(support>.5)&(alpha>.5)
+        if not region.any():continue
+        inner=cv2.distanceTransform(region.astype(np.uint8),cv2.DIST_L2,5)
+        outer=cv2.distanceTransform((~region).astype(np.uint8),cv2.DIST_L2,5)
+        signed=inner-outer
+        coverage=smooth(-1,1,signed)*occlusion*alpha*visibility
+        nominal=np.clip(cut*support*visibility,0,1)
         seed=coverage>.45
         if not seed.any():continue
         # Ease is proportional to the observed body scale and material
@@ -465,7 +475,7 @@ def encode(item):
     # The master retains every source sample. Delivery chooses the closest
     # high-DPI lattice that is indistinguishable at the requested display
     # scale within the source motion descriptor's own quantization noise.
-    pixelNeed=max(style['raster']['readingPixels'].values())*style['raster']['devicePixelRatio']/unit
+    pixelNeed=request['pixelNeed']
     density=min(master,max(1,round(pixelNeed)))
     tolerance=255/15/4
     def logical_bbox(im):
@@ -552,6 +562,18 @@ for name,c in clips.items():
         canonical[c['file']]=name
 workers=min(len(demand) or 1,os.process_cpu_count() if hasattr(os,'process_cpu_count') else os.cpu_count() or 1,int(os.environ.get('UV_THREADPOOL_SIZE','4')))
 result={}
+# The pinned camera registration determines source family. A common
+# body-interior lighting reference avoids independent clip normalization.
+reference_samples={}
+for file,name in canonical.items():
+    c=clips[name]
+    for i in set((c['sequence'][0],c['sequence'][-1])):
+        im=np.asarray(native_frame(c,i,1),dtype=np.float32)/255
+        dist=cv2.distanceTransform((im[...,3]>.5).astype(np.uint8),cv2.DIST_L2,5)
+        weight=dist**4
+        if weight.sum():reference_samples.setdefault(c['sourcePixelsPerUnit'],[]).append(float((weight*(im[...,:3]@np.array([.3,.6,.1],np.float32))).sum()/weight.sum()))
+    sources.pop(file,None)
+references={k:max(float(np.median(v)),np.finfo(np.float32).eps) for k,v in reference_samples.items()}
 with ThreadPoolExecutor(max_workers=max(1,workers)) as pool:
     for file,batch in batches.items():
         wanted={}
@@ -563,7 +585,7 @@ with ThreadPoolExecutor(max_workers=max(1,workers)) as pool:
                 else:wanted.setdefault(i,set()).add((role,palette))
         name=canonical[file]
         if wanted:
-            for i,pose in registered_poses(clips[name],wanted):
+            for i,pose in registered_poses(clips[name],wanted,references[clips[name]['sourcePixelsPerUnit']]):
                 density=clips[name]['rasterScale']
                 frame,x,y=canvas(clips[name],i,density)
                 prepared=(frame,x,y,surface(frame,pose,density))

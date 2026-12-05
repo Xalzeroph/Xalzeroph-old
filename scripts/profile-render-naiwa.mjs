@@ -461,9 +461,8 @@ function activityContext(snapshot){
   if(day>=asOf)continue;
   const series=observations.get(channel);series.set(day,(series.get(day)||0)+1);
  }
- const sections=Object.fromEntries(PROFILE_SECTIONS.map(s=>{
-  if(s.id==='evolution')return [s.id,{...global,source:'contributions.current.days'}];
-  const series=observations.get(s.id),values=completed.map(([day])=>series.get(day)||0);
+ const eventSignal=series=>{
+  const values=completed.map(([day])=>series.get(day)||0);
   const count=series.get(date)||0;
   const observed=empirical(values,count);
   const dates=completed.map(([day],i)=>values[i]>0?Date.parse(day):null).filter(v=>v!==null);
@@ -471,8 +470,9 @@ function activityContext(snapshot){
   const age=dates.length?(Date.parse(date)-dates.at(-1))/86400000:Infinity;
   const recency=empirical(gaps,age);
   const evidence=observed.evidence+recency.evidence;
-  return [s.id,{date,count,rank:evidence?(observed.rank*observed.evidence+(1-recency.rank)*recency.evidence)/evidence:observed.rank,evidence,samples:values.length,source:'platform.events',recorded:values.reduce((a,b)=>a+b,0)}];
- }));
+  return {date,count,rank:evidence?(observed.rank*observed.evidence+(1-recency.rank)*recency.evidence)/evidence:observed.rank,evidence,samples:values.length,source:'platform.events',recorded:values.reduce((a,b)=>a+b,0)};
+ };
+ const sections=Object.fromEntries(PROFILE_SECTIONS.map(s=>[s.id,s.id==='evolution'?{...global,source:'contributions.current.days'}:eventSignal(observations.get(s.id))]));
  // Reuse the existing repository momentum authority; ranks remove units.
  const rows=snapshot.platform.analytics.repositoryMomentum,values=rows.map(r=>r.score);
  const repos=new Map(snapshot.repositories.source.map(r=>[r.name,r.fullName.toLowerCase()]));
@@ -482,6 +482,26 @@ function activityContext(snapshot){
  const repositoryEvidence=Object.fromEntries(Object.keys(repositories).map(id=>[id,ownEvidence]));
  const external=snapshot.contributions.collaboration.repositories,totals=external.map(r=>r.total);
  for(const r of external){const id=r.repository.toLowerCase();if(!Object.hasOwn(repositories,id)){repositories[id]=rank(totals,r.total);repositorySources[id]='contributions.collaboration.repositories';repositoryEvidence[id]=empirical(totals,r.total).evidence;}}
+ // Join the existing event archive by repository identity, not display text.
+ const repositoryEvents=new Map();
+ for(const event of snapshot.platform.events){
+  const raw=event.repository??event.release?.split('@')[0]??event.pullRequest?.split('#')[0];
+  if(!raw)continue;
+  const id=repos.get(raw)??raw.toLowerCase();
+  if(!Object.hasOwn(repositories,id))continue;
+  const day=(event.dateKind==='occurred'?event.occurredAt:event.observedAt).slice(0,10);
+  if(day>=asOf)continue;
+  if(!repositoryEvents.has(id))repositoryEvents.set(id,new Map());
+  const series=repositoryEvents.get(id);series.set(day,(series.get(day)||0)+1);
+ }
+ const repositorySignals={};
+ for(const [id,series] of repositoryEvents){
+  const signal=eventSignal(series),prior=repositoryEvidence[id];
+  repositorySignals[id]=signal;
+  const weight=prior+signal.evidence;
+  if(weight)repositories[id]=(prior*repositories[id]+signal.evidence*signal.rank)/weight;
+  repositoryEvidence[id]=weight;
+ }
  const links={};
  for(const e of snapshot.platform.projectGraph.edges){
   const a=repos.get(e.source),b=repos.get(e.target);
@@ -507,7 +527,7 @@ function activityContext(snapshot){
   evolution:palette(own.map(v=>[languageColors[v.language],repositories[v.fullName.toLowerCase()]])),
   about:palette(languages)
  };
- return {...global,asOf,sections,repositories,repositorySources,repositoryEvidence,links,palettes};
+ return {...global,asOf,sections,repositories,repositorySources,repositoryEvidence,repositorySignals,links,palettes};
 }
 // A native card's existing GitHub URL identifies its repository. Never
 // infer a repository from display text or locale-specific labels.
@@ -1044,7 +1064,7 @@ function compileActorProgram(size,actors,duration,manifest,motion,wardrobe){
  return {body,still};
 }
 async function overlay(svg,s,actors,duration,manifest,atlas,theme,motion,programs,wardrobe){
- const key=JSON.stringify([s.size,duration,actors]);
+ const key=JSON.stringify([s.size,duration,actors,Object.entries(wardrobe).map(([role,clips])=>[role,Object.entries(clips).map(([name,c])=>[name,c?.file??null])])]);
  if(!programs.has(key))programs.set(key,compileActorProgram(s.size,actors,duration,manifest,motion,wardrobe));
  const {body,still}=programs.get(key);
  const textures=new Map();
@@ -1071,7 +1091,7 @@ function prepareWardrobe(root,demand){
   child.stdin.end(JSON.stringify(request));
  });
 }
-function collectWardrobe(actors,manifest,motion,demand,palettes){
+function collectWardrobe(actors,manifest,motion,demand,palettes,pixelNeed){
  const groups=new Map();
  for(const actor of actors){
   const role=actor.role??'native';
@@ -1089,8 +1109,7 @@ function collectWardrobe(actors,manifest,motion,demand,palettes){
  const links={};
  for(const [role,sources] of groups){
   for(const [name,{names,frames}] of sources){
-   // Even a full native sequence can benefit from adaptive high-DPI delivery.
-   const indices=[...frames].sort((a,b)=>a-b),request={role,name,indices,palette:palettes[role]??null};
+   const indices=[...frames].sort((a,b)=>a-b),request={role,name,indices,pixelNeed,palette:palettes[role]??null};
    const id=hash(JSON.stringify(request)).slice(0,24);
    if(!demand.has(id))demand.set(id,request);
    for(const alias of names)(links[role]??={})[alias]=id;
@@ -1398,11 +1417,12 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
     const name=s.name.replace(/\.svg$/,'-naiwa.svg');
     if(!replacements.has(s.entry))replacements.set(s.entry,[]);
     replacements.get(s.entry).push({name,viewport,theme});
-    const textureLinks=collectWardrobe(actors,manifest,motion,wardrobeDemand,model.activity.palettes);
+    const pixelNeed=policy.readingPixels[viewport]*naiAppearance.raster.devicePixelRatio/manifest.unit;
+    const textureLinks=collectWardrobe(actors,manifest,motion,wardrobeDemand,model.activity.palettes,pixelNeed);
     const used=actorClips(actors);
     jobs.push({name,input:hash(JSON.stringify([naiwaSignature,s.input,manifest.unit,motionHash,appearanceHash,used.map(n=>[n,manifest.clips[n]]),actors,duration,textureLinks])),render:async()=>overlay(s.svg,s,actors,duration,manifest,atlas,theme,motion,programs,Object.keys(textureLinks).length?resolveWardrobe(textureLinks,await wardrobe()):{})});
    }
-   worlds.push({file,viewport,theme,eligible,graph,activeSurfaces:surfaces.length,surfaceTopology:surfaces.map(s=>({id:nodeId(s.entry),file:s.name,transport:s.entry.transport,source:s.entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme)?.name??null,label:s.entry.label??null,territory:s.territory,role:s.role,activity:s.activity,depth:s.entry.depth,dimensions:[s.w,s.h],size:s.size,displayBodyPixels:policy.readingPixels[viewport],ledge:s.ledge})),demography:{expected:demography.expected,residents:demography.resident,explorers:demography.explorers,probabilities:demography.probabilities},meetingSites:meetingSiteCount,gatheringCapacities,sharedDestinations,target,population:members.length,duration:precision(duration),socialScore:precision(socialSeconds),encounters,reactions,relationships:colony.relationships,idle:colony.idle,memory:colony.memory,radius,distribution,members:members.map(a=>({id:a.id,identity:a.identity,anchored:a.startPhase!==undefined,role:a.role,home:a.home,duration:precision(duration),phase:precision(a.phase),start:a.start,perches:a.perches,speed:a.speed,rest:a.rest,route:a.plan.map(p=>p.name),portals:a.portals})),perches:members.reduce((n,v)=>n+v.perches,0),surfaces:all});
+   worlds.push({file,viewport,theme,eligible,graph,activeSurfaces:surfaces.length,surfaceTopology:surfaces.map(s=>({id:nodeId(s.entry),file:s.name,transport:s.entry.transport,source:s.entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme)?.name??null,label:s.entry.label??null,territory:s.territory,role:s.role,activity:s.activity,depth:s.entry.depth,dimensions:[s.w,s.h],size:s.size,displayBodyPixels:policy.readingPixels[viewport],texturePixelNeed:policy.readingPixels[viewport]*naiAppearance.raster.devicePixelRatio/manifest.unit,ledge:s.ledge})),demography:{expected:demography.expected,residents:demography.resident,explorers:demography.explorers,probabilities:demography.probabilities},meetingSites:meetingSiteCount,gatheringCapacities,sharedDestinations,target,population:members.length,duration:precision(duration),socialScore:precision(socialSeconds),encounters,reactions,relationships:colony.relationships,idle:colony.idle,memory:colony.memory,radius,distribution,members:members.map(a=>({id:a.id,identity:a.identity,anchored:a.startPhase!==undefined,role:a.role,home:a.home,duration:precision(duration),phase:precision(a.phase),start:a.start,perches:a.perches,speed:a.speed,rest:a.rest,route:a.plan.map(p=>p.name),portals:a.portals})),perches:members.reduce((n,v)=>n+v.perches,0),surfaces:all});
 
   }
   let cursor=0;const parts=[];

@@ -6,7 +6,9 @@ from PIL import Image
 p=argparse.ArgumentParser()
 p.add_argument('output',type=Path)
 p.add_argument('--plan',action='store_true')
+p.add_argument('--source-dir',action='append',nargs=2,metavar=('REPOSITORY','FRAME_DIRECTORY'),default=[],help='Use an already acquired pinned frame directory instead of downloading it')
 a=p.parse_args()
+source_dirs={repo:Path(folder) for repo,folder in a.source_dir}
 out=a.output
 prior=json.loads((out/'manifest.json').read_text(encoding='utf-8'))
 config=json.loads((out/'appearance.json').read_text(encoding='utf-8'))['raster']
@@ -21,6 +23,7 @@ unit=prior['unit']
 standing=unit*config['standingRatio']
 target=math.ceil(max(config['readingPixels'].values())*config['devicePixelRatio']/unit)
 manifest={'schema':3,'unit':unit,'sources':prior['sources'],'buildRecipe':recipe,'clips':{}}
+canonical={}
 
 def bounds(im):
     return im.getchannel('A').point(lambda v:255 if v>16 else 0).getbbox()
@@ -31,6 +34,7 @@ def anchor(path):
     return (x+X)/2,Y,standing/(Y-y)
 
 def extract(source,dest,prefix,suffix):
+    if source['repo'] in source_dirs:return source_dirs[source['repo']]
     # Download only pinned source snapshots, never the moving default branch.
     archive=dest/'source.tar.gz'
     url='https://codeload.github.com/'+source['repo']+'/tar.gz/'+source['commit']
@@ -84,6 +88,18 @@ def pack(name,files,fps,registration,destination):
         key=hashlib.sha256(f.tobytes()).digest()
         if key not in ids:ids[key]=len(unique);unique.append(f)
         sequence.append(ids[key])
+    # Exact source-equivalent frame sets share one atlas and material track.
+    # Frame order is expressed only in each clip's index sequence.
+    keys=list(ids)
+    identity=(x,y,w,h,density,tuple(sorted(keys)))
+    if identity in canonical:
+        owner,index=canonical[identity]
+        base=manifest['clips'][owner]
+        mapped=[index[keys[i]] for i in sequence]
+        manifest['clips'][name]={**base,'source':owner,'sequence':mapped,'frames':len(mapped),'fps':fps,'duration':max(1/fps,(len(mapped)-1)/fps)}
+        print(name,'shares',owner,'frames',len(mapped),flush=True)
+        return
+    canonical[identity]=(name,ids)
     n=len(unique);columns=layout(n,pw,ph);rows=math.ceil(n/columns)
     atlas=Image.new('RGBA',(columns*pw,rows*ph))
     for i,im in enumerate(unique):atlas.paste(im,(i%columns*pw,i//columns*ph))
@@ -103,14 +119,16 @@ with tempfile.TemporaryDirectory(prefix='naiwa-source-') as temp:
     origin=anchor(frames[0])
     # The current manifest is the action registry, including its native rates.
     for name,c in prior['clips'].items():
-        if name!=Path(c['file']).stem:continue
+        if name=='recover':continue
         if name=='original_laugh':pack(name,frames,c['fps'],origin,destination)
         else:pack(name,sorted((native/name).glob('*.png')),c['fps'],reference,destination)
     base=manifest['clips']['original_laugh']
     # Retain the authored source recovery suffix, independent of deduplication.
     count=prior['clips']['recover']['frames']
     seq=list(reversed(base['sequence'][-count:]))
-    manifest['clips']['recover']={**base,'frames':len(seq),'sequence':seq,'duration':(len(seq)-1)/base['fps']}
+    manifest['clips']['recover']={**base,'source':'original_laugh','frames':len(seq),'sequence':seq,'duration':(len(seq)-1)/base['fps']}
     (destination/'manifest.json').write_text(json.dumps(manifest,separators=(',',':'))+'\n',encoding='utf-8')
     subprocess.run([sys.executable,str(motion_script),str(destination)],check=True)
     for file in destination.iterdir():shutil.copyfile(file,out/file.name)
+    for file in {c['file'] for c in prior['clips'].values()}-{c['file'] for c in manifest['clips'].values()}:
+        (out/file).unlink(missing_ok=True)
