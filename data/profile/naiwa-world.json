@@ -23,6 +23,7 @@
       "rank": 0.9931318681318682,
       "activeRank": 0.9479166666666666,
       "cadence": 0.13186813186813187,
+      "weekdayCadence": 0.11538461538461539,
       "samples": 364,
       "asOf": "2026-12-05",
       "sections": {
@@ -56,6 +57,7 @@
           "rank": 0.9931318681318682,
           "activeRank": 0.9479166666666666,
           "cadence": 0.13186813186813187,
+          "weekdayCadence": 0.11538461538461539,
           "samples": 364,
           "source": "contributions.current.days"
         },
@@ -176,6 +178,7 @@
       "rank": 0.9931318681318682,
       "activeRank": 0.9479166666666666,
       "cadence": 0.13186813186813187,
+      "weekdayCadence": 0.11538461538461539,
       "samples": 364,
       "asOf": "2026-12-05",
       "sections": {
@@ -209,6 +212,7 @@
           "rank": 0.9931318681318682,
           "activeRank": 0.9479166666666666,
           "cadence": 0.13186813186813187,
+          "weekdayCadence": 0.11538461538461539,
           "samples": 364,
           "source": "contributions.current.days"
         },
@@ -2995,6 +2999,29 @@
           "interactions": 2
         }
       ],
+      "memory": {
+        "date": "2026-12-05",
+        "baseline": {
+          "individual": {},
+          "pairs": {}
+        },
+        "next": {
+          "individual": {
+            "explorer:9": {
+              "[\"idle_special\"]": 1
+            },
+            "works": {
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1
+            }
+          },
+          "pairs": {
+            "explorer:9|works": {
+              "[\"idle_special\"]": 1,
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1
+            }
+          }
+        }
+      },
       "radius": 1.0345840994426754,
       "distribution": {
         "period": 187.78914137811526,
@@ -3022,6 +3049,7 @@
       "members": [
         {
           "id": 0,
+          "identity": "cosmos",
           "anchored": true,
           "role": "cosmos",
           "home": "hero-en-desktop-dark.svg",
@@ -3038,6 +3066,7 @@
         },
         {
           "id": 1,
+          "identity": "works",
           "anchored": true,
           "role": "works",
           "home": "chapter-en-works-desktop-dark.svg",
@@ -3205,6 +3234,7 @@
         },
         {
           "id": 2,
+          "identity": "contributions",
           "anchored": true,
           "role": "contributions",
           "home": "chapter-en-contributions-desktop-dark.svg",
@@ -3333,6 +3363,7 @@
         },
         {
           "id": 3,
+          "identity": "impact",
           "anchored": true,
           "role": "impact",
           "home": "chapter-en-impact-desktop-dark.svg",
@@ -3443,6 +3474,7 @@
         },
         {
           "id": 4,
+          "identity": "evolution",
           "anchored": true,
           "role": "evolution",
           "home": "chapter-en-evolution-desktop-dark.svg",
@@ -3497,6 +3529,7 @@
         },
         {
           "id": 5,
+          "identity": "about",
           "anchored": true,
           "role": "about",
           "home": "chapter-en-about-desktop-dark.svg",
@@ -3570,6 +3603,7 @@
         },
         {
           "id": 6,
+          "identity": "explorer:0",
           "anchored": false,
           "role": null,
           "home": null,
@@ -3605,6 +3639,7 @@
         },
         {
           "id": 7,
+          "identity": "explorer:1",
           "anchored": false,
           "role": null,
           "home": null,
@@ -3659,6 +3694,7 @@
         },
         {
           "id": 8,
+          "identity": "explorer:2",
           "anchored": false,
           "role": null,
           "home": null,
@@ -3694,6 +3730,7 @@
         },
         {
           "id": 9,
+          "identity": "explorer:3",
           "anchored": false,
           "role": null,
           "home": null,
@@ -3729,6 +3766,7 @@
         },
         {
           "id": 10,
+          "identity": "explorer:4",
           "anchored": false,
           "role": null,
           "home": null,
@@ -3840,6 +3878,7 @@
         },
         {
           "id": 11,
+          "identity": "explorer:5",
           "anchored": false,
           "role": null,
           "home": null,
@@ -3894,6 +3933,7 @@
         },
         {
           "id": 12,
+          "identity": "explorer:6",
           "anchored": false,
           "role": null,
           "home": null,
@@ -3967,6 +4007,7 @@
         },
         {
           "id": 13,
+          "identity": "explorer:7",
           "anchored": false,
           "role": null,
           "home": null,
@@ -4021,6 +4062,7 @@
         },
         {
           "id": 14,
+          "identity": "explorer:8",
           "anchored": false,
           "role": null,
           "home": null,
@@ -4113,6 +4155,7 @@
         },
         {
           "id": 15,
+          "identity": "explorer:9",
           "anchored": false,
           "role": null,
           "home": null,
@@ -4243,6 +4286,7 @@
         },
         {
           "id": 16,
+          "identity": "explorer:10",
           "anchored": false,
           "role": null,
           "home": null,
@@ -4316,6 +4360,7 @@
         },
         {
           "id": 17,
+          "identity": "explorer:11",
           "anchored": false,
           "role": null,
           "home": null,
@@ -22423,6 +22468,29 @@
           "interactions": 2
         }
       ],
+      "memory": {
+        "date": "2026-12-05",
+        "baseline": {
+          "individual": {},
+          "pairs": {}
+        },
+        "next": {
+          "individual": {
+            "explorer:9": {
+              "[\"idle_special\"]": 1
+            },
+            "works": {
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1
+            }
+          },
+          "pairs": {
+            "explorer:9|works": {
+              "[\"idle_special\"]": 1,
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1
+            }
+          }
+        }
+      },
       "radius": 1.0345840994426754,
       "distribution": {
         "period": 187.78914137811526,
@@ -22450,6 +22518,7 @@
       "members": [
         {
           "id": 0,
+          "identity": "cosmos",
           "anchored": true,
           "role": "cosmos",
           "home": "hero-en-desktop-light.svg",
@@ -22466,6 +22535,7 @@
         },
         {
           "id": 1,
+          "identity": "works",
           "anchored": true,
           "role": "works",
           "home": "chapter-en-works-desktop-light.svg",
@@ -22633,6 +22703,7 @@
         },
         {
           "id": 2,
+          "identity": "contributions",
           "anchored": true,
           "role": "contributions",
           "home": "chapter-en-contributions-desktop-light.svg",
@@ -22761,6 +22832,7 @@
         },
         {
           "id": 3,
+          "identity": "impact",
           "anchored": true,
           "role": "impact",
           "home": "chapter-en-impact-desktop-light.svg",
@@ -22871,6 +22943,7 @@
         },
         {
           "id": 4,
+          "identity": "evolution",
           "anchored": true,
           "role": "evolution",
           "home": "chapter-en-evolution-desktop-light.svg",
@@ -22925,6 +22998,7 @@
         },
         {
           "id": 5,
+          "identity": "about",
           "anchored": true,
           "role": "about",
           "home": "chapter-en-about-desktop-light.svg",
@@ -22998,6 +23072,7 @@
         },
         {
           "id": 6,
+          "identity": "explorer:0",
           "anchored": false,
           "role": null,
           "home": null,
@@ -23033,6 +23108,7 @@
         },
         {
           "id": 7,
+          "identity": "explorer:1",
           "anchored": false,
           "role": null,
           "home": null,
@@ -23087,6 +23163,7 @@
         },
         {
           "id": 8,
+          "identity": "explorer:2",
           "anchored": false,
           "role": null,
           "home": null,
@@ -23122,6 +23199,7 @@
         },
         {
           "id": 9,
+          "identity": "explorer:3",
           "anchored": false,
           "role": null,
           "home": null,
@@ -23157,6 +23235,7 @@
         },
         {
           "id": 10,
+          "identity": "explorer:4",
           "anchored": false,
           "role": null,
           "home": null,
@@ -23268,6 +23347,7 @@
         },
         {
           "id": 11,
+          "identity": "explorer:5",
           "anchored": false,
           "role": null,
           "home": null,
@@ -23322,6 +23402,7 @@
         },
         {
           "id": 12,
+          "identity": "explorer:6",
           "anchored": false,
           "role": null,
           "home": null,
@@ -23395,6 +23476,7 @@
         },
         {
           "id": 13,
+          "identity": "explorer:7",
           "anchored": false,
           "role": null,
           "home": null,
@@ -23449,6 +23531,7 @@
         },
         {
           "id": 14,
+          "identity": "explorer:8",
           "anchored": false,
           "role": null,
           "home": null,
@@ -23541,6 +23624,7 @@
         },
         {
           "id": 15,
+          "identity": "explorer:9",
           "anchored": false,
           "role": null,
           "home": null,
@@ -23671,6 +23755,7 @@
         },
         {
           "id": 16,
+          "identity": "explorer:10",
           "anchored": false,
           "role": null,
           "home": null,
@@ -23744,6 +23829,7 @@
         },
         {
           "id": 17,
+          "identity": "explorer:11",
           "anchored": false,
           "role": null,
           "home": null,
@@ -42237,6 +42323,55 @@
           "interactions": 11
         }
       ],
+      "memory": {
+        "date": "2026-12-05",
+        "baseline": {
+          "individual": {},
+          "pairs": {}
+        },
+        "next": {
+          "individual": {
+            "explorer:9": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_relax\",\"idle_transition\"]": 1,
+              "[\"idle_special\"]": 2
+            },
+            "impact": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_relax\",\"idle_transition\"]": 1
+            },
+            "explorer:5": {
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1
+            },
+            "explorer:4": {
+              "[\"idle_transition\",{\"clip\":\"idle_transition\",\"reverse\":true}]": 1
+            },
+            "explorer:10": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1,
+              "[\"idle_special\"]": 5
+            },
+            "explorer:6": {
+              "[\"squat_down\",\"squat_up\"]": 1,
+              "[\"idle_transition\",{\"clip\":\"idle_transition\",\"reverse\":true}]": 1,
+              "[\"idle_special\"]": 3
+            }
+          },
+          "pairs": {
+            "explorer:9|impact": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_relax\",\"idle_transition\"]": 2,
+              "[\"idle_special\"]": 2
+            },
+            "explorer:4|explorer:5": {
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1,
+              "[\"idle_transition\",{\"clip\":\"idle_transition\",\"reverse\":true}]": 1
+            },
+            "explorer:10|explorer:6": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1,
+              "[\"squat_down\",\"squat_up\"]": 1,
+              "[\"idle_special\"]": 8,
+              "[\"idle_transition\",{\"clip\":\"idle_transition\",\"reverse\":true}]": 1
+            }
+          }
+        }
+      },
       "radius": 1.0345840994426754,
       "distribution": {
         "period": 120.53157246084544,
@@ -42264,6 +42399,7 @@
       "members": [
         {
           "id": 0,
+          "identity": "cosmos",
           "anchored": true,
           "role": "cosmos",
           "home": "hero-en-mobile-dark.svg",
@@ -42280,6 +42416,7 @@
         },
         {
           "id": 1,
+          "identity": "works",
           "anchored": true,
           "role": "works",
           "home": "chapter-en-works-mobile-dark.svg",
@@ -42409,6 +42546,7 @@
         },
         {
           "id": 2,
+          "identity": "contributions",
           "anchored": true,
           "role": "contributions",
           "home": "chapter-en-contributions-mobile-dark.svg",
@@ -42482,6 +42620,7 @@
         },
         {
           "id": 3,
+          "identity": "impact",
           "anchored": true,
           "role": "impact",
           "home": "chapter-en-impact-mobile-dark.svg",
@@ -42593,6 +42732,7 @@
         },
         {
           "id": 4,
+          "identity": "evolution",
           "anchored": true,
           "role": "evolution",
           "home": "chapter-en-evolution-mobile-dark.svg",
@@ -42647,6 +42787,7 @@
         },
         {
           "id": 5,
+          "identity": "about",
           "anchored": true,
           "role": "about",
           "home": "chapter-en-about-mobile-dark.svg",
@@ -42738,6 +42879,7 @@
         },
         {
           "id": 6,
+          "identity": "explorer:0",
           "anchored": false,
           "role": null,
           "home": null,
@@ -42792,6 +42934,7 @@
         },
         {
           "id": 7,
+          "identity": "explorer:1",
           "anchored": false,
           "role": null,
           "home": null,
@@ -42827,6 +42970,7 @@
         },
         {
           "id": 8,
+          "identity": "explorer:2",
           "anchored": false,
           "role": null,
           "home": null,
@@ -42881,6 +43025,7 @@
         },
         {
           "id": 9,
+          "identity": "explorer:3",
           "anchored": false,
           "role": null,
           "home": null,
@@ -42954,6 +43099,7 @@
         },
         {
           "id": 10,
+          "identity": "explorer:4",
           "anchored": false,
           "role": null,
           "home": null,
@@ -43027,6 +43173,7 @@
         },
         {
           "id": 11,
+          "identity": "explorer:5",
           "anchored": false,
           "role": null,
           "home": null,
@@ -43119,6 +43266,7 @@
         },
         {
           "id": 12,
+          "identity": "explorer:6",
           "anchored": false,
           "role": null,
           "home": null,
@@ -43211,6 +43359,7 @@
         },
         {
           "id": 13,
+          "identity": "explorer:7",
           "anchored": false,
           "role": null,
           "home": null,
@@ -43265,6 +43414,7 @@
         },
         {
           "id": 14,
+          "identity": "explorer:8",
           "anchored": false,
           "role": null,
           "home": null,
@@ -43338,6 +43488,7 @@
         },
         {
           "id": 15,
+          "identity": "explorer:9",
           "anchored": false,
           "role": null,
           "home": null,
@@ -43392,6 +43543,7 @@
         },
         {
           "id": 16,
+          "identity": "explorer:10",
           "anchored": false,
           "role": null,
           "home": null,
@@ -43503,6 +43655,7 @@
         },
         {
           "id": 17,
+          "identity": "explorer:11",
           "anchored": false,
           "role": null,
           "home": null,
@@ -59909,6 +60062,55 @@
           "interactions": 11
         }
       ],
+      "memory": {
+        "date": "2026-12-05",
+        "baseline": {
+          "individual": {},
+          "pairs": {}
+        },
+        "next": {
+          "individual": {
+            "explorer:9": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_relax\",\"idle_transition\"]": 1,
+              "[\"idle_special\"]": 2
+            },
+            "impact": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_relax\",\"idle_transition\"]": 1
+            },
+            "explorer:5": {
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1
+            },
+            "explorer:4": {
+              "[\"idle_transition\",{\"clip\":\"idle_transition\",\"reverse\":true}]": 1
+            },
+            "explorer:10": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1,
+              "[\"idle_special\"]": 5
+            },
+            "explorer:6": {
+              "[\"squat_down\",\"squat_up\"]": 1,
+              "[\"idle_transition\",{\"clip\":\"idle_transition\",\"reverse\":true}]": 1,
+              "[\"idle_special\"]": 3
+            }
+          },
+          "pairs": {
+            "explorer:9|impact": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_relax\",\"idle_transition\"]": 2,
+              "[\"idle_special\"]": 2
+            },
+            "explorer:4|explorer:5": {
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1,
+              "[\"idle_transition\",{\"clip\":\"idle_transition\",\"reverse\":true}]": 1
+            },
+            "explorer:10|explorer:6": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1,
+              "[\"squat_down\",\"squat_up\"]": 1,
+              "[\"idle_special\"]": 8,
+              "[\"idle_transition\",{\"clip\":\"idle_transition\",\"reverse\":true}]": 1
+            }
+          }
+        }
+      },
       "radius": 1.0345840994426754,
       "distribution": {
         "period": 120.53157246084544,
@@ -59936,6 +60138,7 @@
       "members": [
         {
           "id": 0,
+          "identity": "cosmos",
           "anchored": true,
           "role": "cosmos",
           "home": "hero-en-mobile-light.svg",
@@ -59952,6 +60155,7 @@
         },
         {
           "id": 1,
+          "identity": "works",
           "anchored": true,
           "role": "works",
           "home": "chapter-en-works-mobile-light.svg",
@@ -60081,6 +60285,7 @@
         },
         {
           "id": 2,
+          "identity": "contributions",
           "anchored": true,
           "role": "contributions",
           "home": "chapter-en-contributions-mobile-light.svg",
@@ -60154,6 +60359,7 @@
         },
         {
           "id": 3,
+          "identity": "impact",
           "anchored": true,
           "role": "impact",
           "home": "chapter-en-impact-mobile-light.svg",
@@ -60265,6 +60471,7 @@
         },
         {
           "id": 4,
+          "identity": "evolution",
           "anchored": true,
           "role": "evolution",
           "home": "chapter-en-evolution-mobile-light.svg",
@@ -60319,6 +60526,7 @@
         },
         {
           "id": 5,
+          "identity": "about",
           "anchored": true,
           "role": "about",
           "home": "chapter-en-about-mobile-light.svg",
@@ -60410,6 +60618,7 @@
         },
         {
           "id": 6,
+          "identity": "explorer:0",
           "anchored": false,
           "role": null,
           "home": null,
@@ -60464,6 +60673,7 @@
         },
         {
           "id": 7,
+          "identity": "explorer:1",
           "anchored": false,
           "role": null,
           "home": null,
@@ -60499,6 +60709,7 @@
         },
         {
           "id": 8,
+          "identity": "explorer:2",
           "anchored": false,
           "role": null,
           "home": null,
@@ -60553,6 +60764,7 @@
         },
         {
           "id": 9,
+          "identity": "explorer:3",
           "anchored": false,
           "role": null,
           "home": null,
@@ -60626,6 +60838,7 @@
         },
         {
           "id": 10,
+          "identity": "explorer:4",
           "anchored": false,
           "role": null,
           "home": null,
@@ -60699,6 +60912,7 @@
         },
         {
           "id": 11,
+          "identity": "explorer:5",
           "anchored": false,
           "role": null,
           "home": null,
@@ -60791,6 +61005,7 @@
         },
         {
           "id": 12,
+          "identity": "explorer:6",
           "anchored": false,
           "role": null,
           "home": null,
@@ -60883,6 +61098,7 @@
         },
         {
           "id": 13,
+          "identity": "explorer:7",
           "anchored": false,
           "role": null,
           "home": null,
@@ -60937,6 +61153,7 @@
         },
         {
           "id": 14,
+          "identity": "explorer:8",
           "anchored": false,
           "role": null,
           "home": null,
@@ -61010,6 +61227,7 @@
         },
         {
           "id": 15,
+          "identity": "explorer:9",
           "anchored": false,
           "role": null,
           "home": null,
@@ -61064,6 +61282,7 @@
         },
         {
           "id": 16,
+          "identity": "explorer:10",
           "anchored": false,
           "role": null,
           "home": null,
@@ -61175,6 +61394,7 @@
         },
         {
           "id": 17,
+          "identity": "explorer:11",
           "anchored": false,
           "role": null,
           "home": null,
@@ -77592,6 +77812,65 @@
           "interactions": 4
         }
       ],
+      "memory": {
+        "date": "2026-12-05",
+        "baseline": {
+          "individual": {},
+          "pairs": {}
+        },
+        "next": {
+          "individual": {
+            "explorer:4": {
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1,
+              "[\"idle_special\"]": 4
+            },
+            "explorer:2": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1
+            },
+            "explorer:7": {
+              "[\"laugh\"]": 2,
+              "[\"idle_special\"]": 4
+            },
+            "contributions": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_relax\",\"idle_transition\"]": 1
+            },
+            "works": {
+              "[\"idle_special\"]": 1
+            },
+            "explorer:9": {
+              "[\"laugh\"]": 1,
+              "[\"idle_special\"]": 2
+            },
+            "explorer:8": {
+              "[\"laugh\"]": 1,
+              "[\"idle_special\"]": 1
+            }
+          },
+          "pairs": {
+            "explorer:2|explorer:4": {
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1,
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1,
+              "[\"idle_special\"]": 2
+            },
+            "contributions|explorer:7": {
+              "[\"laugh\"]": 1,
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_relax\",\"idle_transition\"]": 1,
+              "[\"idle_special\"]": 2
+            },
+            "explorer:4|works": {
+              "[\"idle_special\"]": 3
+            },
+            "explorer:7|explorer:9": {
+              "[\"laugh\"]": 2,
+              "[\"idle_special\"]": 2
+            },
+            "explorer:8|explorer:9": {
+              "[\"laugh\"]": 1,
+              "[\"idle_special\"]": 3
+            }
+          }
+        }
+      },
       "radius": 1.0345840994426754,
       "distribution": {
         "period": 158.65356311547288,
@@ -77620,6 +77899,7 @@
       "members": [
         {
           "id": 0,
+          "identity": "cosmos",
           "anchored": true,
           "role": "cosmos",
           "home": "hero-zh-desktop-dark.svg",
@@ -77636,6 +77916,7 @@
         },
         {
           "id": 1,
+          "identity": "works",
           "anchored": true,
           "role": "works",
           "home": "chapter-zh-works-desktop-dark.svg",
@@ -77803,6 +78084,7 @@
         },
         {
           "id": 2,
+          "identity": "contributions",
           "anchored": true,
           "role": "contributions",
           "home": "chapter-zh-contributions-desktop-dark.svg",
@@ -77913,6 +78195,7 @@
         },
         {
           "id": 3,
+          "identity": "impact",
           "anchored": true,
           "role": "impact",
           "home": "chapter-zh-impact-desktop-dark.svg",
@@ -78060,6 +78343,7 @@
         },
         {
           "id": 4,
+          "identity": "evolution",
           "anchored": true,
           "role": "evolution",
           "home": "chapter-zh-evolution-desktop-dark.svg",
@@ -78114,6 +78398,7 @@
         },
         {
           "id": 5,
+          "identity": "about",
           "anchored": true,
           "role": "about",
           "home": "chapter-zh-about-desktop-dark.svg",
@@ -78187,6 +78472,7 @@
         },
         {
           "id": 6,
+          "identity": "explorer:0",
           "anchored": false,
           "role": null,
           "home": null,
@@ -78222,6 +78508,7 @@
         },
         {
           "id": 7,
+          "identity": "explorer:1",
           "anchored": false,
           "role": null,
           "home": null,
@@ -78257,6 +78544,7 @@
         },
         {
           "id": 8,
+          "identity": "explorer:2",
           "anchored": false,
           "role": null,
           "home": null,
@@ -78311,6 +78599,7 @@
         },
         {
           "id": 9,
+          "identity": "explorer:3",
           "anchored": false,
           "role": null,
           "home": null,
@@ -78365,6 +78654,7 @@
         },
         {
           "id": 10,
+          "identity": "explorer:4",
           "anchored": false,
           "role": null,
           "home": null,
@@ -78419,6 +78709,7 @@
         },
         {
           "id": 11,
+          "identity": "explorer:5",
           "anchored": false,
           "role": null,
           "home": null,
@@ -78473,6 +78764,7 @@
         },
         {
           "id": 12,
+          "identity": "explorer:6",
           "anchored": false,
           "role": null,
           "home": null,
@@ -78527,6 +78819,7 @@
         },
         {
           "id": 13,
+          "identity": "explorer:7",
           "anchored": false,
           "role": null,
           "home": null,
@@ -78581,6 +78874,7 @@
         },
         {
           "id": 14,
+          "identity": "explorer:8",
           "anchored": false,
           "role": null,
           "home": null,
@@ -78673,6 +78967,7 @@
         },
         {
           "id": 15,
+          "identity": "explorer:9",
           "anchored": false,
           "role": null,
           "home": null,
@@ -78784,6 +79079,7 @@
         },
         {
           "id": 16,
+          "identity": "explorer:10",
           "anchored": false,
           "role": null,
           "home": null,
@@ -78857,6 +79153,7 @@
         },
         {
           "id": 17,
+          "identity": "explorer:11",
           "anchored": false,
           "role": null,
           "home": null,
@@ -78930,6 +79227,7 @@
         },
         {
           "id": 18,
+          "identity": "explorer:12",
           "anchored": false,
           "role": null,
           "home": null,
@@ -97757,6 +98055,65 @@
           "interactions": 4
         }
       ],
+      "memory": {
+        "date": "2026-12-05",
+        "baseline": {
+          "individual": {},
+          "pairs": {}
+        },
+        "next": {
+          "individual": {
+            "explorer:4": {
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1,
+              "[\"idle_special\"]": 4
+            },
+            "explorer:2": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1
+            },
+            "explorer:7": {
+              "[\"laugh\"]": 2,
+              "[\"idle_special\"]": 4
+            },
+            "contributions": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_relax\",\"idle_transition\"]": 1
+            },
+            "works": {
+              "[\"idle_special\"]": 1
+            },
+            "explorer:9": {
+              "[\"laugh\"]": 1,
+              "[\"idle_special\"]": 2
+            },
+            "explorer:8": {
+              "[\"laugh\"]": 1,
+              "[\"idle_special\"]": 1
+            }
+          },
+          "pairs": {
+            "explorer:2|explorer:4": {
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1,
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1,
+              "[\"idle_special\"]": 2
+            },
+            "contributions|explorer:7": {
+              "[\"laugh\"]": 1,
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_relax\",\"idle_transition\"]": 1,
+              "[\"idle_special\"]": 2
+            },
+            "explorer:4|works": {
+              "[\"idle_special\"]": 3
+            },
+            "explorer:7|explorer:9": {
+              "[\"laugh\"]": 2,
+              "[\"idle_special\"]": 2
+            },
+            "explorer:8|explorer:9": {
+              "[\"laugh\"]": 1,
+              "[\"idle_special\"]": 3
+            }
+          }
+        }
+      },
       "radius": 1.0345840994426754,
       "distribution": {
         "period": 158.65356311547288,
@@ -97785,6 +98142,7 @@
       "members": [
         {
           "id": 0,
+          "identity": "cosmos",
           "anchored": true,
           "role": "cosmos",
           "home": "hero-zh-desktop-light.svg",
@@ -97801,6 +98159,7 @@
         },
         {
           "id": 1,
+          "identity": "works",
           "anchored": true,
           "role": "works",
           "home": "chapter-zh-works-desktop-light.svg",
@@ -97968,6 +98327,7 @@
         },
         {
           "id": 2,
+          "identity": "contributions",
           "anchored": true,
           "role": "contributions",
           "home": "chapter-zh-contributions-desktop-light.svg",
@@ -98078,6 +98438,7 @@
         },
         {
           "id": 3,
+          "identity": "impact",
           "anchored": true,
           "role": "impact",
           "home": "chapter-zh-impact-desktop-light.svg",
@@ -98225,6 +98586,7 @@
         },
         {
           "id": 4,
+          "identity": "evolution",
           "anchored": true,
           "role": "evolution",
           "home": "chapter-zh-evolution-desktop-light.svg",
@@ -98279,6 +98641,7 @@
         },
         {
           "id": 5,
+          "identity": "about",
           "anchored": true,
           "role": "about",
           "home": "chapter-zh-about-desktop-light.svg",
@@ -98352,6 +98715,7 @@
         },
         {
           "id": 6,
+          "identity": "explorer:0",
           "anchored": false,
           "role": null,
           "home": null,
@@ -98387,6 +98751,7 @@
         },
         {
           "id": 7,
+          "identity": "explorer:1",
           "anchored": false,
           "role": null,
           "home": null,
@@ -98422,6 +98787,7 @@
         },
         {
           "id": 8,
+          "identity": "explorer:2",
           "anchored": false,
           "role": null,
           "home": null,
@@ -98476,6 +98842,7 @@
         },
         {
           "id": 9,
+          "identity": "explorer:3",
           "anchored": false,
           "role": null,
           "home": null,
@@ -98530,6 +98897,7 @@
         },
         {
           "id": 10,
+          "identity": "explorer:4",
           "anchored": false,
           "role": null,
           "home": null,
@@ -98584,6 +98952,7 @@
         },
         {
           "id": 11,
+          "identity": "explorer:5",
           "anchored": false,
           "role": null,
           "home": null,
@@ -98638,6 +99007,7 @@
         },
         {
           "id": 12,
+          "identity": "explorer:6",
           "anchored": false,
           "role": null,
           "home": null,
@@ -98692,6 +99062,7 @@
         },
         {
           "id": 13,
+          "identity": "explorer:7",
           "anchored": false,
           "role": null,
           "home": null,
@@ -98746,6 +99117,7 @@
         },
         {
           "id": 14,
+          "identity": "explorer:8",
           "anchored": false,
           "role": null,
           "home": null,
@@ -98838,6 +99210,7 @@
         },
         {
           "id": 15,
+          "identity": "explorer:9",
           "anchored": false,
           "role": null,
           "home": null,
@@ -98949,6 +99322,7 @@
         },
         {
           "id": 16,
+          "identity": "explorer:10",
           "anchored": false,
           "role": null,
           "home": null,
@@ -99022,6 +99396,7 @@
         },
         {
           "id": 17,
+          "identity": "explorer:11",
           "anchored": false,
           "role": null,
           "home": null,
@@ -99095,6 +99470,7 @@
         },
         {
           "id": 18,
+          "identity": "explorer:12",
           "anchored": false,
           "role": null,
           "home": null,
@@ -118084,6 +118460,66 @@
           "interactions": 3
         }
       ],
+      "memory": {
+        "date": "2026-12-05",
+        "baseline": {
+          "individual": {},
+          "pairs": {}
+        },
+        "next": {
+          "individual": {
+            "explorer:8": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1,
+              "[\"squat_down\",\"squat_up\"]": 1,
+              "[\"idle_special\"]": 3
+            },
+            "explorer:7": {
+              "[\"laugh\"]": 1,
+              "[\"idle_special\"]": 1,
+              "[\"squat_down\",\"squat_up\"]": 1
+            },
+            "explorer:12": {
+              "[\"laugh\"]": 1,
+              "[\"squat_down\",\"squat_up\"]": 1,
+              "[\"idle_special\"]": 3
+            },
+            "explorer:5": {
+              "[\"idle_special\"]": 1,
+              "[\"idle_transition\",\"idle_special\",{\"clip\":\"idle_transition\",\"reverse\":true}]": 1,
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1,
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1
+            },
+            "explorer:4": {
+              "[\"idle_special\"]": 5
+            }
+          },
+          "pairs": {
+            "explorer:7|explorer:8": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1,
+              "[\"laugh\"]": 1,
+              "[\"squat_down\",\"squat_up\"]": 2,
+              "[\"idle_special\"]": 2
+            },
+            "explorer:12|explorer:5": {
+              "[\"laugh\"]": 1,
+              "[\"idle_special\"]": 1
+            },
+            "explorer:12|explorer:8": {
+              "[\"squat_down\",\"squat_up\"]": 1,
+              "[\"idle_special\"]": 2
+            },
+            "explorer:4|explorer:5": {
+              "[\"idle_transition\",\"idle_special\",{\"clip\":\"idle_transition\",\"reverse\":true}]": 1,
+              "[\"idle_special\"]": 5,
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1,
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1
+            },
+            "explorer:12|explorer:6": {
+              "[\"idle_special\"]": 3
+            }
+          }
+        }
+      },
       "radius": 1.0345840994426754,
       "distribution": {
         "period": 139.54466120516727,
@@ -118112,6 +118548,7 @@
       "members": [
         {
           "id": 0,
+          "identity": "cosmos",
           "anchored": true,
           "role": "cosmos",
           "home": "hero-zh-mobile-dark.svg",
@@ -118128,6 +118565,7 @@
         },
         {
           "id": 1,
+          "identity": "works",
           "anchored": true,
           "role": "works",
           "home": "chapter-zh-works-mobile-dark.svg",
@@ -118201,6 +118639,7 @@
         },
         {
           "id": 2,
+          "identity": "contributions",
           "anchored": true,
           "role": "contributions",
           "home": "chapter-zh-contributions-mobile-dark.svg",
@@ -118310,6 +118749,7 @@
         },
         {
           "id": 3,
+          "identity": "impact",
           "anchored": true,
           "role": "impact",
           "home": "chapter-zh-impact-mobile-dark.svg",
@@ -118457,6 +118897,7 @@
         },
         {
           "id": 4,
+          "identity": "evolution",
           "anchored": true,
           "role": "evolution",
           "home": "chapter-zh-evolution-mobile-dark.svg",
@@ -118511,6 +118952,7 @@
         },
         {
           "id": 5,
+          "identity": "about",
           "anchored": true,
           "role": "about",
           "home": "chapter-zh-about-mobile-dark.svg",
@@ -118620,6 +119062,7 @@
         },
         {
           "id": 6,
+          "identity": "explorer:0",
           "anchored": false,
           "role": null,
           "home": null,
@@ -118655,6 +119098,7 @@
         },
         {
           "id": 7,
+          "identity": "explorer:1",
           "anchored": false,
           "role": null,
           "home": null,
@@ -118690,6 +119134,7 @@
         },
         {
           "id": 8,
+          "identity": "explorer:2",
           "anchored": false,
           "role": null,
           "home": null,
@@ -118801,6 +119246,7 @@
         },
         {
           "id": 9,
+          "identity": "explorer:3",
           "anchored": false,
           "role": null,
           "home": null,
@@ -118855,6 +119301,7 @@
         },
         {
           "id": 10,
+          "identity": "explorer:4",
           "anchored": false,
           "role": null,
           "home": null,
@@ -118928,6 +119375,7 @@
         },
         {
           "id": 11,
+          "identity": "explorer:5",
           "anchored": false,
           "role": null,
           "home": null,
@@ -119020,6 +119468,7 @@
         },
         {
           "id": 12,
+          "identity": "explorer:6",
           "anchored": false,
           "role": null,
           "home": null,
@@ -119074,6 +119523,7 @@
         },
         {
           "id": 13,
+          "identity": "explorer:7",
           "anchored": false,
           "role": null,
           "home": null,
@@ -119147,6 +119597,7 @@
         },
         {
           "id": 14,
+          "identity": "explorer:8",
           "anchored": false,
           "role": null,
           "home": null,
@@ -119220,6 +119671,7 @@
         },
         {
           "id": 15,
+          "identity": "explorer:9",
           "anchored": false,
           "role": null,
           "home": null,
@@ -119293,6 +119745,7 @@
         },
         {
           "id": 16,
+          "identity": "explorer:10",
           "anchored": false,
           "role": null,
           "home": null,
@@ -119347,6 +119800,7 @@
         },
         {
           "id": 17,
+          "identity": "explorer:11",
           "anchored": false,
           "role": null,
           "home": null,
@@ -119420,6 +119874,7 @@
         },
         {
           "id": 18,
+          "identity": "explorer:12",
           "anchored": false,
           "role": null,
           "home": null,
@@ -138243,6 +138698,66 @@
           "interactions": 3
         }
       ],
+      "memory": {
+        "date": "2026-12-05",
+        "baseline": {
+          "individual": {},
+          "pairs": {}
+        },
+        "next": {
+          "individual": {
+            "explorer:8": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1,
+              "[\"squat_down\",\"squat_up\"]": 1,
+              "[\"idle_special\"]": 3
+            },
+            "explorer:7": {
+              "[\"laugh\"]": 1,
+              "[\"idle_special\"]": 1,
+              "[\"squat_down\",\"squat_up\"]": 1
+            },
+            "explorer:12": {
+              "[\"laugh\"]": 1,
+              "[\"squat_down\",\"squat_up\"]": 1,
+              "[\"idle_special\"]": 3
+            },
+            "explorer:5": {
+              "[\"idle_special\"]": 1,
+              "[\"idle_transition\",\"idle_special\",{\"clip\":\"idle_transition\",\"reverse\":true}]": 1,
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1,
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1
+            },
+            "explorer:4": {
+              "[\"idle_special\"]": 5
+            }
+          },
+          "pairs": {
+            "explorer:7|explorer:8": {
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1,
+              "[\"laugh\"]": 1,
+              "[\"squat_down\",\"squat_up\"]": 2,
+              "[\"idle_special\"]": 2
+            },
+            "explorer:12|explorer:5": {
+              "[\"laugh\"]": 1,
+              "[\"idle_special\"]": 1
+            },
+            "explorer:12|explorer:8": {
+              "[\"squat_down\",\"squat_up\"]": 1,
+              "[\"idle_special\"]": 2
+            },
+            "explorer:4|explorer:5": {
+              "[\"idle_transition\",\"idle_special\",{\"clip\":\"idle_transition\",\"reverse\":true}]": 1,
+              "[\"idle_special\"]": 5,
+              "[\"squat_down\",\"squat\",\"squat_up\"]": 1,
+              "[{\"clip\":\"idle_transition\",\"reverse\":true},\"idle_transition\"]": 1
+            },
+            "explorer:12|explorer:6": {
+              "[\"idle_special\"]": 3
+            }
+          }
+        }
+      },
       "radius": 1.0345840994426754,
       "distribution": {
         "period": 139.54466120516727,
@@ -138271,6 +138786,7 @@
       "members": [
         {
           "id": 0,
+          "identity": "cosmos",
           "anchored": true,
           "role": "cosmos",
           "home": "hero-zh-mobile-light.svg",
@@ -138287,6 +138803,7 @@
         },
         {
           "id": 1,
+          "identity": "works",
           "anchored": true,
           "role": "works",
           "home": "chapter-zh-works-mobile-light.svg",
@@ -138360,6 +138877,7 @@
         },
         {
           "id": 2,
+          "identity": "contributions",
           "anchored": true,
           "role": "contributions",
           "home": "chapter-zh-contributions-mobile-light.svg",
@@ -138469,6 +138987,7 @@
         },
         {
           "id": 3,
+          "identity": "impact",
           "anchored": true,
           "role": "impact",
           "home": "chapter-zh-impact-mobile-light.svg",
@@ -138616,6 +139135,7 @@
         },
         {
           "id": 4,
+          "identity": "evolution",
           "anchored": true,
           "role": "evolution",
           "home": "chapter-zh-evolution-mobile-light.svg",
@@ -138670,6 +139190,7 @@
         },
         {
           "id": 5,
+          "identity": "about",
           "anchored": true,
           "role": "about",
           "home": "chapter-zh-about-mobile-light.svg",
@@ -138779,6 +139300,7 @@
         },
         {
           "id": 6,
+          "identity": "explorer:0",
           "anchored": false,
           "role": null,
           "home": null,
@@ -138814,6 +139336,7 @@
         },
         {
           "id": 7,
+          "identity": "explorer:1",
           "anchored": false,
           "role": null,
           "home": null,
@@ -138849,6 +139372,7 @@
         },
         {
           "id": 8,
+          "identity": "explorer:2",
           "anchored": false,
           "role": null,
           "home": null,
@@ -138960,6 +139484,7 @@
         },
         {
           "id": 9,
+          "identity": "explorer:3",
           "anchored": false,
           "role": null,
           "home": null,
@@ -139014,6 +139539,7 @@
         },
         {
           "id": 10,
+          "identity": "explorer:4",
           "anchored": false,
           "role": null,
           "home": null,
@@ -139087,6 +139613,7 @@
         },
         {
           "id": 11,
+          "identity": "explorer:5",
           "anchored": false,
           "role": null,
           "home": null,
@@ -139179,6 +139706,7 @@
         },
         {
           "id": 12,
+          "identity": "explorer:6",
           "anchored": false,
           "role": null,
           "home": null,
@@ -139233,6 +139761,7 @@
         },
         {
           "id": 13,
+          "identity": "explorer:7",
           "anchored": false,
           "role": null,
           "home": null,
@@ -139306,6 +139835,7 @@
         },
         {
           "id": 14,
+          "identity": "explorer:8",
           "anchored": false,
           "role": null,
           "home": null,
@@ -139379,6 +139909,7 @@
         },
         {
           "id": 15,
+          "identity": "explorer:9",
           "anchored": false,
           "role": null,
           "home": null,
@@ -139452,6 +139983,7 @@
         },
         {
           "id": 16,
+          "identity": "explorer:10",
           "anchored": false,
           "role": null,
           "home": null,
@@ -139506,6 +140038,7 @@
         },
         {
           "id": 17,
+          "identity": "explorer:11",
           "anchored": false,
           "role": null,
           "home": null,
@@ -139579,6 +140112,7 @@
         },
         {
           "id": 18,
+          "identity": "explorer:12",
           "anchored": false,
           "role": null,
           "home": null,
