@@ -1,8 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {hash} from './profile-platform-utils.mjs';
-import {fmt,units,svg as makeSvg} from './profile-render-primitives.mjs';
-import {scheduleColony,radiusOf} from './profile-naiwa-planner.mjs';
+import {fmt,units,svg as makeSvg,surfaceFrame,domainTheme} from './profile-render-primitives.mjs';
+import {PROFILE_SECTIONS} from './profile-sections.mjs';
+import {scheduleColony,radiusOf,visualFacing} from './profile-naiwa-planner.mjs';
 import {PROFILE_FRAME_STYLE,PROFILE_TYPOGRAPHY,PROFILE_NATIVE_LAYOUT} from './profile-visual-contracts.mjs';
 
 // A compile-time world for GitHub's independent, sandboxed SVG image documents.
@@ -61,6 +64,13 @@ function visibleSurfaces(markup,byName,seed){
   collect({at,end,variants,depth,transport:wide?'full':'inline',markup:tag});
  }
  const candidates=[...full,...[...groups.values()].flat()].sort((a,b)=>a.at-b.at);
+ const sections=new Map(PROFILE_SECTIONS.map(v=>[v.id,v]));
+ let territory=null;
+ for(const e of candidates){
+  const match=e.variants?.[0]?.name.match(/^chapter-[^-]+-(.+?)-(?:desktop|mobile)-(?:dark|light)\.svg$/);
+  if(match&&sections.has(match[1])){e.chapter=sections.get(match[1]);territory=match[1];}
+  e.territory=territory;
+ }
  const eligible=candidates.length;
  const random=randomStream(seed),selected=[];
  const pools=[...groups.values()].map(items=>shuffle(items,random));
@@ -81,7 +91,7 @@ function projectedName(entry,file,viewport,theme,geometry){
  // A previously enlarged asset cannot be reused under the restored URL.
  return 'surface-'+hash(JSON.stringify([file,entry.at,entry.sourceAt??entry.markup,geometry])).slice(0,20)+'-'+viewport+'-'+theme+'.svg';
 }
-function projectSurface(entry,svg,viewport,envelope,unit){
+function projectSurface(entry,svg,viewport,envelope,unit,theme){
  const d=svg?dimension(svg):null;
  const pixels=policy.readingPixels[viewport];
  if(d){
@@ -89,6 +99,29 @@ function projectSurface(entry,svg,viewport,envelope,unit){
   const width=img.match(/\bwidth="([\d.]+)"/)?.[1],height=img.match(/\bheight="([\d.]+)"/)?.[1];
   const displayWidth=entry.transport==='full'?policy.readingWidth[viewport]:width?Number(width):entry.transport==='inline'?d.w:height?d.w*Number(height)/d.h:d.w;
   const size=d.w*pixels/displayWidth;
+  if(entry.chapter){
+   // Preserve the existing chapter typography and artwork. When a
+   // centered full-size resident needs clearance, extend only its frame.
+   const {w}=d,scale=size/unit,F=PROFILE_FRAME_STYLE.chapter,center=w/2;
+   const half=envelope.halfWidth*scale,up=envelope.height*scale,down=envelope.bottom*scale;
+   let clearance=F.inset;
+   for(const m of svg.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/g)){
+    const attr=k=>m[1].match(new RegExp('\\b'+k+'="([^"]+)"'))?.[1];
+    const x=Number(attr('x')),y=Number(attr('y')),font=Number(attr('font-size'));
+    if(!Number.isFinite(x)||!Number.isFinite(y)||!font)continue;
+    const width=Number(attr('textLength'))||units(m[2].replace(/<[^>]*>/g,''))*font;
+    const left=x-(attr('text-anchor')==='middle'?width/2:attr('text-anchor')==='end'?width:0);
+    if(left<center+half&&left+width>center-half)clearance=Math.max(clearance,y+font*.25);
+   }
+   const h=Math.max(d.h,Math.ceil(clearance+up+down+F.inset));
+   if(h!==d.h){
+    const frame=surfaceFrame(w,h,domainTheme(theme,entry.chapter.domain),'chapter');
+    svg=svg.replace(/<defs><linearGradient id="frame-chapter-surface"[\s\S]*?<\/defs><g data-frame-role="chapter"[\s\S]*?<\/g>/,()=>frame)
+     .replace(/(<svg\b[^>]*\bheight=")[^"]+"/,(_,prefix)=>prefix+h+'"')
+     .replace(/viewBox="0 0 [\d.]+ [\d.]+"/,'viewBox="0 0 '+w+' '+h+'"');
+   }
+   return {svg,w,h,size,home:pose(center,h-F.inset-down,0,1)};
+  }
   if(entry.transport!=='inline')return {svg,...d,size};
   // Keep the established label canvas exactly as authored. The ledge is
   // layout geometry, not the actor's physical size.
@@ -141,7 +174,7 @@ function habitatGeometry(svg,w,h,size,envelope,unit,ledge){
 function floorRange(s,side,random){
  const {w,geometry:g}=s;
  // The hero foreground belongs to its always-visible resident; roamers use the side paths.
- if(s.home)return null;
+ if(s.role==='cosmos')return null;
  if(g.hi-g.lo<2*g.halfWidth)return null;
  if(g.empty){
   const offset=Math.min((g.hi-g.lo)/2-g.halfWidth,g.radius*(1.08+.12*random()));
@@ -158,7 +191,7 @@ function floorRange(s,side,random){
  // the enclosing circle about the feet. Both approaches retain the layout.
 function meetingPair(surface,reach){
  const {geometry:g}=surface;
- if(surface.home||g.floor<g.height)return null;
+ if(surface.role==='cosmos'||g.floor<g.height)return null;
  const h=g.halfWidth,minimum=2*h,maximum=minimum+reach;
  const left=[g.lo+h,g.empty?g.hi-h:g.left],right=[g.empty?g.lo+h:g.right,g.hi-h];
  const options=[];
@@ -336,19 +369,31 @@ function motionModel(clips,motion,unit){
 // Grand-canonical binary occupancy: relative accessible phase-space
 // measure defines each potential habitat's occupation odds.
 function population(surfaces,random){
- const visible=surfaces.filter(s=>!s.entry.depth),resident=visible.filter(s=>s.home).length;
- const probabilities=visible.filter(s=>!s.home).map(s=>{
+ const visible=surfaces.filter(s=>!s.entry.depth&&s.role!=='cosmos');
+ const resident=surfaces.filter(s=>s.home).length;
+ // A resident consumes local physical capacity, never the explorer budget.
+ const probabilities=visible.map(s=>{
   const length=Math.max(s.w,s.h),accessible=length/(length+2*s.geometry.radius);
   return accessible/(1+accessible);
  });
- const expected=resident+probabilities.reduce((sum,v)=>sum+v,0);
- const count=Math.floor(expected)+(random()<expected%1?1:0);
- return {count:Math.min(visible.length,Math.max(resident||1,count)),expected,probabilities};
+ const expected=probabilities.reduce((sum,v)=>sum+v,0);
+ const count=Math.min(visible.length,Math.max(visible.length?1:0,Math.floor(expected)+(random()<expected%1?1:0)));
+ return {count:resident+count,explorers:count,resident,expected:resident+expected,probabilities};
 }
 // Event-driven semi-Markov control. Activity is observable in the source
 // descriptors; time allocation is balanced against empirical clip duration.
 // No hand-tuned emotion-specific action weights.
-function behavior(random,model){
+// Semantic preferences describe the agreed character identities. All
+// probabilities are still normalized by the same source activity model.
+const roleGestures={
+ cosmos:new Set(['idle_special','destroy_sniff']),
+ works:new Set(['squat','idle_relax']),
+ contributions:new Set(['destroy_sniff','idle_special']),
+ impact:new Set(['laugh','destroy_slam','destroy_rise']),
+ evolution:new Set(['idle_special','squat']),
+ about:new Set(['idle_relax','squat'])
+};
+function behavior(random,model,role){
  // Measure actual played clips, rather than treating all stationary
  // gestures as recovery or counting overlapping action bundles separately.
  const time=new Map(),nameOf=v=>typeof v==='string'?v:v.clip;
@@ -373,7 +418,8 @@ function behavior(random,model){
     },0)/dose:0;
     const novelty=1/(1+exposure);
     const continuity=last===null?1:1/(1+Math.abs(g.activity-last.activity)/model.activityScale);
-    return novelty*continuity/(fatigue*(1+g.seam/model.graph.tolerance));
+    const preference=roleGestures[role],matched=preference?g.sequence.reduce((n,v)=>n+Number(preference.has(typeof v==='string'?v:v.clip)),0):0;
+    return novelty*continuity*(1+matched/g.sequence.length)/(fatigue*(1+g.seam/model.graph.tolerance));
    },random);
    if(!candidate)break;
    for(const v of candidate.sequence){
@@ -406,11 +452,12 @@ function circuit(plan,gapDuration,random,model,meetings){
  }
  return stages;
 }
-function buildTimeline(surfaces,gapDuration,clips,random,hub,model,{startPhase,minDuration=0,meetings=new Map()}={}){
+function buildTimeline(surfaces,gapDuration,clips,random,hub,model,{startPhase,minDuration=0,meetings=new Map(),residentHome=null}={}){
  let clock=0,perches=0;const portals=[];
  const speed=model.bodySpeed,rest=model.restTime;
- const plan=surfaces.map(s=>({...s,segments:[]}));
- const agent=behavior(random,model);
+ const index=new Map(surfaces.map(s=>[s.name,{...s,segments:[]}]));
+ const plan=[...index.values()],walkPlan=surfaces.map(s=>index.get(s.name));
+ const agent=behavior(random,model,residentHome?.role);
  const add=(s,clip,from,to,duration,loop=false,reverse=false)=>{
   if(duration<=0)return;
   s.segments.push({clip,from,to,at:clock,duration,loop,reverse});clock+=duration;
@@ -467,7 +514,33 @@ function buildTimeline(surfaces,gapDuration,clips,random,hub,model,{startPhase,m
    }
   }
  };
- if(plan.length===1&&plan[0].region){
+ if(residentHome&&walkPlan.length>1){
+  const s=index.get(residentHome.name),idle={...s.home,face:1};
+  const restAtHome=()=>play(s,'idle_belly',idle,true);
+  restAtHome();
+  const leg=(target,enter)=>{
+   const g=s.geometry,side=target.entry.at>s.entry.at?1:-1;
+   const x=side>0?s.w-g.inset:g.inset,fx=side>0?g.hi:g.lo,angle=side>0?-90:90;
+   const floor=idle.y,wall=pose(x,floor-g.cut,angle,-1),outside=pose(x,s.h+g.radius,angle,-1);
+   const edge=pose(fx,floor,0,-1),face=enter?-side:side;
+   const inner=pose(fx,floor,0,face),center={...idle,face};
+   if(enter){
+    travel(s,outside,wall);visit(s,[{kind:'corner',from:wall,to:edge}]);
+    if(edge.face!==inner.face)visit(s,[{kind:'corner',from:edge,to:inner}]);
+    travel(s,inner,center);add(s,'crawl_up',center,idle,clips.crawl_up.duration);return outside;
+   }
+   add(s,'crawl_down',idle,center,clips.crawl_down.duration);travel(s,center,inner);
+   if(inner.face!==edge.face)visit(s,[{kind:'corner',from:inner,to:edge}]);
+   visit(s,[{kind:'corner',from:edge,to:wall}]);travel(s,wall,outside);return outside;
+  };
+  const visits=walkPlan.slice(1).map(v=>({s:v,...directedRoute(v,random()<.5,random,meetings.get(v.name))}));
+  const transfer=(a,b,exit,entry)=>{const duration=gapDuration(a.entry,b.entry);portals.push({from:a.name,to:b.name,exit,entry,at:clock,duration});agent.update(duration,'crawl',true);clock+=duration;};
+  let previous=s,exit=leg(visits[0].s,false);
+  for(const v of visits){transfer(previous,v.s,exit,v.start);visit(v.s,v.nodes);previous=v.s;exit=v.end;}
+  const g=s.geometry,side=previous.entry.at>s.entry.at?1:-1;
+  const entry=pose(side>0?s.w-g.inset:g.inset,s.h+g.radius,side>0?-90:90,-1);
+  transfer(previous,s,exit,entry);leg(previous,true);restAtHome();
+ }else if(plan.length===1&&plan[0].region){
   const s=plan[0],{spawn,lo,hi}=s.region;
   // The playback seam shares a native frontal idle pose. Intermediate
   // exploration has no attraction to its initial coordinate.
@@ -496,13 +569,13 @@ function buildTimeline(surfaces,gapDuration,clips,random,hub,model,{startPhase,m
   }
   play(s,'idle_belly',idle,true);
  }else{
-  for(const {s,nodes,gap,portal} of circuit(plan,gapDuration,random,model,meetings)){
+  for(const {s,nodes,gap,portal} of circuit(walkPlan,gapDuration,random,model,meetings)){
    visit(s,nodes);
    if(portal){portals.push({...portal,at:clock,duration:gap});agent.update(gap,'crawl',true);}
    clock+=gap;
   }
  }
- return {plan,duration:clock,perches,speed,rest,startPhase,portals};
+ return {plan,duration:clock,perches,speed,rest,startPhase,portals,home:residentHome?.name??null,role:residentHome?.role??null};
 }
 // One set of motion channels per surface, one texture group per used clip.
 // SMIL remains script-free in GitHub's SVG image sandbox.
@@ -533,7 +606,7 @@ function track(tag,attr,entries,total,{type='',discrete=false,ease=false}={}){
 }
 // A mirrored side view is a fixed choice of source camera, never an
 // animated body transform. Actual turn footage keeps its original handedness.
-const visualFacing=v=>v.clip==='crawl'||v.clip==='crawl_up'?v.from.face:v.clip==='crawl_down'?v.to.face:1;
+
 function motionTracks(segments,total){
  const pos=p=>fmt(p.x)+' '+fmt(p.y),angle=p=>fmt(p.angle);
  const positions=[],angles=[],visible=[];
@@ -700,23 +773,33 @@ function sampleAction(sequence,count,duration,c,descriptor){
  cache.set(key,sampled);
  return {sequence:sampled,count:ticks*repeats};
 }
-function clipTracks(runs,indices,name,facing,c,total,motion,actor,actorMotion){
- const coordinate=i=>(c.x-(i%c.columns)*c.w)+' '+(c.y-Math.floor(i/c.columns)*c.h);
- const seq=c.sequence,actions=[],visible=[];
+function sampledRun(runs,j,c,motion){
+ const v=runs[j],seq=c.sequence;
+ let sequence,count;
+ if(v.loop&&!v.reverse){
+  const phase=loopPhase(runs,j,c,motion),{start,lo,n}=phase;
+  count=n===1?1:phase.count;
+  sequence=Array.from({length:Math.min(n,count)},(_,i)=>seq[lo+(start-lo+i)%n]);
+ }else{
+  sequence=v.reverse?seq.toReversed():seq;
+  count=sequence.length;
+ }
+ return {at:v.at,duration:v.duration,...sampleAction(sequence,count,v.duration,c,motion.clips[v.clip]),j};
+}
+const footageCache=new WeakMap();
+function footage(segments,manifest,motion){
+ if(!footageCache.has(segments)){
+  const runs=clipRuns(segments),actions=runs.map((v,j)=>sampledRun(runs,j,manifest.clips[v.clip],motion));
+  footageCache.set(segments,{runs,actions});
+ }
+ return footageCache.get(segments);
+}
+function clipTracks(runs,indices,name,facing,c,total,selected,actor,actorMotion,delivery=c){
+ const coordinate=i=>{const index=delivery.index?.[i]??i;return (delivery.x-(index%delivery.columns)*delivery.w)+' '+(delivery.y-Math.floor(index/delivery.columns)*delivery.h);};
+ const actions=[],visible=[];
  for(const j of indices){
-  const v=runs[j];
-  const a=v.at,b=a+v.duration;
-  visible.push([a,'inline'],[b,'none']);
-  let sequence,count;
-  if(v.loop&&!v.reverse){
-   const phase=loopPhase(runs,j,c,motion),{start,lo,n}=phase;
-   count=n===1?1:phase.count;
-   sequence=Array.from({length:Math.min(n,count)},(_,i)=>seq[lo+(start-lo+i)%n]);
-  }else{
-   sequence=v.reverse?seq.toReversed():seq;
-   count=sequence.length;
-  }
-  actions.push({at:a,duration:v.duration,...sampleAction(sequence,count,v.duration,c,motion.clips[name]),j});
+  const v=runs[j];visible.push([v.at,'inline'],[v.at+v.duration,'none']);
+  actions.push(selected[j]);
  }
  if(!actions.length)return '';
  const initial=visible.some(v=>v[0]===0&&v[1]==='inline');
@@ -742,11 +825,11 @@ function clipTracks(runs,indices,name,facing,c,total,motion,actor,actorMotion){
  const initialDisplay=initial?'inline':'none',display=track('animate','display',visible,total,{discrete:true});
  // Identical actor/clip schedules share the ancestor's effective display.
  const shared=initialDisplay===actorMotion.initial&&display===actorMotion.display;
- const ref='#naiwa-atlas-'+c.file.replace(/\.webp$/,'');
+ const ref='#naiwa-atlas-'+delivery.file.replace(/\.webp$/,'');
  const use='<use href="'+ref+'" xlink:href="'+ref+'" transform="translate('+coordinate(index)+')">'+texture+'</use>';
  // A one-cell atlas is already exactly the native frame rectangle;
  // there is nothing outside it to clip. Avoid a nested SVG viewport.
- const frame=c.columns*c.rows===1?use:frameViewport(c,use);
+ const frame=delivery.columns*delivery.rows===1?use:frameViewport(delivery,use);
  return '<g'+(shared?'':' display="'+initialDisplay+'"')+' transform="scale('+facing+' 1)">'+
   (shared?'':display)+frame+'</g>';
 }
@@ -754,20 +837,20 @@ function clipTracks(runs,indices,name,facing,c,total,motion,actor,actorMotion){
 const actorClips=actors=>[...new Set(actors.flatMap(a=>[...a.segments.map(v=>v.clip),...(a.anchored?['idle_belly']:[])]))];
 // The animation program depends on the physical scale and actual segments,
  // not on the artwork or appearance. Compile it once for equivalent views.
-function compileActorProgram(size,actors,duration,manifest,motion){
+function compileActorProgram(size,actors,duration,manifest,motion,wardrobe){
  const scale=size/manifest.unit;
  const body=actors.map(a=>{
-  const runs=clipRuns(a.segments),m=motionTracks(a.segments,duration),used=new Map();
+  const {runs,actions}=footage(a.segments,manifest,motion),m=motionTracks(a.segments,duration),used=new Map();
   for(const [j,v] of runs.entries()){
    const facing=visualFacing(v),key=v.clip+'|'+facing;
    if(!used.has(key))used.set(key,{name:v.clip,facing,indices:[]});
    used.get(key).indices.push(j);
   }
-  const actor='<g data-naiwa-actor="'+a.id+'"'+(a.anchored?' data-naiwa-anchored="true"':'')+' display="'+m.initial+'">'+m.display+
+  const actor='<g data-naiwa-actor="'+a.id+'"'+(a.role?' data-naiwa-role="'+a.role+'"':'')+(a.anchored?' data-naiwa-anchored="true"':'')+' display="'+m.initial+'">'+m.display+
    '<g transform="translate('+m.p+')">'+m.translate+
    '<g transform="rotate('+m.r+')">'+m.rotate+
    '<g transform="scale('+scale+')"><ellipse cx="0" cy="0" rx="'+(manifest.clips.idle_belly.w*.42)+'" ry="'+fmt(manifest.clips.crawl.h*.065)+'" fill="#000" opacity="NAIWA_SHADOW"/>'+
-   [...used.values()].map(({name,facing,indices})=>clipTracks(runs,indices,name,facing,manifest.clips[name],duration,motion,a,m)).join('')+
+   [...used.values()].map(({name,facing,indices})=>clipTracks(runs,indices,name,facing,manifest.clips[name],duration,actions,a,m,wardrobe[a.role??'native']?.[name]??manifest.clips[name])).join('')+
    '</g></g></g></g>';
   return actor.replace(/<(animate(?:Transform)?)\b(?![^>]*\bbegin=)/g,'<$1 begin="-'+sec(a.phase)+'s"');
  }).join('');
@@ -775,20 +858,66 @@ function compileActorProgram(size,actors,duration,manifest,motion){
  const anchored=actors.find(a=>a.anchored);
  let still='';
  if(anchored){
-  const c=manifest.clips.idle_belly,p=anchored.segments[0].from,i=c.sequence[0];
+  const c=wardrobe[anchored.role]?.idle_belly??manifest.clips.idle_belly,p=anchored.segments[0].from,i=c.index?.[manifest.clips.idle_belly.sequence[0]]??manifest.clips.idle_belly.sequence[0];
   still=frameViewport(c,'<use href="#naiwa-atlas-'+c.file.replace(/\.webp$/,'')+'" xlink:href="#naiwa-atlas-'+c.file.replace(/\.webp$/,'')+'" x="'+(c.x-(i%c.columns)*c.w)+'" y="'+(c.y-Math.floor(i/c.columns)*c.h)+'"/>',' class="naiwa-still" transform="translate('+fmt(p.x)+' '+fmt(p.y)+') scale('+scale+')"');
  }
  return {body,still};
 }
-async function overlay(svg,s,actors,duration,manifest,atlas,theme,motion,programs){
+async function overlay(svg,s,actors,duration,manifest,atlas,theme,motion,programs,wardrobe){
  const key=JSON.stringify([s.size,duration,actors]);
- if(!programs.has(key))programs.set(key,compileActorProgram(s.size,actors,duration,manifest,motion));
+ if(!programs.has(key))programs.set(key,compileActorProgram(s.size,actors,duration,manifest,motion,wardrobe));
  const {body,still}=programs.get(key);
- const textures=new Map(actorClips(actors).map(n=>[manifest.clips[n].file,n]));
- const images=await Promise.all([...textures].map(async ([file,name])=>{const c=manifest.clips[name];return '<image id="naiwa-atlas-'+file.replace(/\.webp$/,'')+'" width="'+(c.columns*c.w)+'" height="'+(c.rows*c.h)+'" href="'+await atlas(file)+'"/>'; }));
+ const textures=new Map();
+ for(const a of actors)for(const n of actorClips([a])){
+  const c=wardrobe[a.role??'native']?.[n]??manifest.clips[n];textures.set(c.file,c);
+ }
+ const images=await Promise.all([...textures].map(async ([file,c])=>'<image id="naiwa-atlas-'+file.replace(/\.webp$/,'')+'" width="'+(c.columns*c.w)+'" height="'+(c.rows*c.h)+'" href="'+(c.uri??await atlas(file))+'"/>'));
  const defs='<defs>'+images.join('')+'</defs>';
  const painted=body.replaceAll('opacity="NAIWA_SHADOW"','opacity="'+(theme==='dark'?'.23':'.12')+'"');
  return svg.replace(/<\/svg>\s*$/,defs+'<style>.naiwa-still{display:none}@media(prefers-reduced-motion:reduce){.naiwa-world{display:none}.naiwa-still{display:inline}}</style><g class="naiwa-world" data-naiwa-world="11" aria-hidden="true">'+painted+'</g>'+still+'</svg>\n');
+}
+const wardrobeEncoder=new URL('./build-naiwa-wardrobe.py',import.meta.url);
+function prepareWardrobe(root,demand){
+ const request=Object.fromEntries(demand);
+ return new Promise((resolve,reject)=>{
+  const child=spawn(process.env.PROFILE_PYTHON||'python',[fileURLToPath(wardrobeEncoder),root],{stdio:['pipe','pipe','pipe']});
+  const stdout=[],stderr=[];
+  child.stdout.on('data',data=>stdout.push(data));child.stderr.on('data',data=>stderr.push(data));
+  child.once('error',reject);child.stdin.on('error',reject);
+  child.once('close',code=>{
+   if(code!==0){reject(Error('Naiwa wardrobe compilation failed: '+Buffer.concat(stderr).toString()));return;}
+   try{resolve(JSON.parse(Buffer.concat(stdout).toString()));}catch(error){reject(error);}
+  });
+  child.stdin.end(JSON.stringify(request));
+ });
+}
+function collectWardrobe(actors,manifest,motion,demand){
+ const groups=new Map();
+ for(const actor of actors){
+  const role=actor.role??'native';
+  if(!groups.has(role))groups.set(role,new Map());
+  const clips=groups.get(role),{runs,actions}=footage(actor.segments,manifest,motion);
+  const add=(name,frames)=>{
+   if(!clips.has(name))clips.set(name,new Set());
+   for(const frame of frames)clips.get(name).add(frame);
+  };
+  for(const [j,v] of runs.entries())add(v.clip,actions[j].sequence);
+  if(actor.anchored)add('idle_belly',manifest.clips.idle_belly.sequence);
+ }
+ const links={};
+ for(const [role,clips] of groups){
+  for(const [name,frames] of clips){
+   if(role==='native'&&frames.size>=manifest.clips[name].unique)continue;
+   const indices=[...frames].sort((a,b)=>a-b),request={role,name,indices};
+   const id=hash(JSON.stringify(request)).slice(0,24);
+   if(!demand.has(id))demand.set(id,request);
+   (links[role]??={})[name]=id;
+  }
+ }
+ return links;
+}
+function resolveWardrobe(links,delivery){
+ return Object.fromEntries(Object.entries(links).map(([role,clips])=>[role,Object.fromEntries(Object.entries(clips).map(([name,id])=>[name,delivery[id]]))]));
 }
 export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,naiwaSignature){
  const manifest=JSON.parse(await fs.readFile(path.join(ROOT,'assets/naiwa/manifest.json'),'utf8'));
@@ -820,7 +949,9 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
  const dynamics={...policy,bodySpeed:model.bodySpeed,turnTime:model.turnTime,restTime:model.restTime,gaitPeriod:model.gaitPeriod};
  const motionHash=await assets.sourceHash('assets/naiwa/motion.json');
  // Only cache misses request encoded texture data, with shared in-flight reads.
- const atlasReads=new Map(),programs=new Map();
+ const atlasReads=new Map(),programs=new Map(),wardrobeDemand=new Map();
+ let wardrobePromise;
+ const wardrobe=()=>wardrobePromise??=prepareWardrobe(ROOT,wardrobeDemand);
  const atlas=file=>{
   if(!atlasReads.has(file))atlasReads.set(file,fs.readFile(path.join(ROOT,'assets/naiwa',file)).then(data=>'data:image/webp;base64,'+data.toString('base64')));
   return atlasReads.get(file);
@@ -847,11 +978,12 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
    const surfaces=await Promise.all(entries.map(async entry=>{
     const v=entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme);
     const original=v?await base(v.name):null;
-    const {svg,w,h,size,ledge}=projectSurface(entry,original,viewport,envelope,manifest.unit);
+    const {svg,w,h,size,ledge,home:chapterHome}=projectSurface(entry,original,viewport,envelope,manifest.unit,theme);
     const name=entry.transport==='full'&&entry.variants.every(x=>entry.variants.filter(y=>y.name===x.name).length===1)?v.name:projectedName(entry,file,viewport,theme,[w,h,size,ledge]);
     const anchor=svg.match(/data-naiwa-home-x="([^"]+)" data-naiwa-home-y="([^"]+)"/);
-    const home=anchor?pose(Number(anchor[1]),Number(anchor[2]),0,1):null;
-    return {entry,name,viewport,theme,svg,w,h,size,ledge,home,input:v?byName.get(v.name).input:hash(svg),geometry:habitatGeometry(svg,w,h,size,envelope,manifest.unit,ledge)};
+    const home=chapterHome??(anchor?pose(Number(anchor[1]),Number(anchor[2]),0,1):null);
+    const role=entry.chapter?.id??(anchor?'cosmos':null);
+    return {entry,name,viewport,theme,svg,w,h,size,ledge,home,role,territory:entry.territory,input:v?byName.get(v.name).input:hash(svg),geometry:habitatGeometry(svg,w,h,size,envelope,manifest.unit,ledge)};
    }));
    const seed=JSON.stringify([snapshot.provenance?.observedAt?.slice(0,10)??snapshot.now?.building?.pushedAt?.slice(0,10)??snapshot.snapshotHash,viewport,file,surfaces.map(s=>[s.w,s.h])]);
    // Planning observes only registered geometry and the seed. Appearance
@@ -860,10 +992,10 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
    const planKey=JSON.stringify([seed,surfaces.map(s=>[s.entry.at,s.entry.end,s.entry.depth,s.w,s.h,s.size,s.ledge,s.home,s.geometry])]);
    let colony=colonyCache.get(planKey);
    if(!colony){
-   const random=randomStream(seed),demography=population(surfaces,random),target=demography.count,home=surfaces.find(s=>s.home);
+   const random=randomStream(seed),demography=population(surfaces,random),target=demography.count,homes=surfaces.filter(s=>s.home);
    const meetingSites=new Map(surfaces.map(s=>[s.name,meetingPair(s,model.socialReach*s.size)]).filter(([,sites])=>sites));
    const hubCandidates=surfaces.filter(s=>meetingSites.has(s.name));
-   const hub=new Map(),count=Math.min(surfaces.length-(home?1:0),Math.max(0,target-(home?1:0)));
+   const hub=new Map(),count=demography.explorers;
    // Balance work in global randomized order, not in fixed geographical
    // partitions. Each route can cross any portal. One coverage assignment
    // plus a sampled shared visit gives O(V+N) route incidences.
@@ -876,37 +1008,41 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
    // First cover every nonresident surface with one owner. These ownership
    // sets are scheduling resources, not geographic boundaries. Later actors
    // may visit earlier owners and the resident without losing coverage.
-   for(const surface of shuffle(surfaces.filter(s=>s!==home),random).sort((a,b)=>work.get(b)-work.get(a))){
+   for(const surface of shuffle(surfaces.filter(s=>!s.home),random).sort((a,b)=>work.get(b)-work.get(a))){
     if(!count)break;
     let best=0;for(let i=1;i<count;i++)if(loads[i]<loads[best])best=i;
     sets[best].add(surface);loads[best]+=work.get(surface);
    }
-   const visited=new Map(home?[[home,1]]:[]),social=new Set(hubCandidates);
-   // Exact maximum-entropy distribution over open coverage permutations
-   // for each individual's assigned subset; playback closure is separate.
+   const visited=new Map(homes.map(s=>[s,1])),social=new Set(hubCandidates);
+   // Sequential sampling, rather than the exponential partition over
+   // coverage permutations. Assignment is a coverage fallback, not a territory.
    const order=(items,stream)=>{
-    const nodes=[...items];if(nodes.length<2)return nodes;
-    const start=nodes.splice(Math.floor(stream()*nodes.length),1)[0],n=nodes.length;
-    const all=(1n<<BigInt(n))-1n,cache=new Map();
-    const edge=(u,v)=>-gapDuration(u.entry,v.entry)/model.restTime;
-    const edges=[start,...nodes].map(u=>nodes.map(v=>edge(u,v)));
-    const partition=(last,mask)=>{
-     if(!mask)return 0;
-     const key=mask*BigInt(n+1)+BigInt(last);
-     if(cache.has(key))return cache.get(key);
-     const values=[];
-     for(let j=0;j<n;j++){const bit=1n<<BigInt(j);if(mask&bit)values.push(edges[last][j]+partition(j+1,mask^bit));}
-     const max=Math.max(...values),value=max+Math.log(values.reduce((sum,v)=>sum+Math.exp(v-max),0));
-     cache.set(key,value);return value;
-    };
-    const route=[start];let last=0,mask=all;
-    while(mask){
-     const candidates=[];
-     for(let j=0;j<n;j++){const bit=1n<<BigInt(j);if(mask&bit)candidates.push({j,bit,log:edges[last][j]+partition(j+1,mask^bit)});}
-     const max=Math.max(...candidates.map(c=>c.log)),next=weightedChoice(candidates,c=>Math.exp(c.log-max),stream);
-     route.push(nodes[next.j]);last=next.j+1;mask^=next.bit;
+    const remaining=new Set(items),route=[];
+    while(remaining.size){
+     const previous=route.at(-1);
+     const next=weightedChoice([...remaining],v=>previous?Math.exp(-gapDuration(previous.entry,v.entry)/model.restTime):1,stream);
+     route.push(next);remaining.delete(next);
     }
     return route;
+   };
+   // Shared memory-conditioned exploration kernel; route duration is
+   // bounded by the source-derived coverage horizon and actual transit cost.
+   const explore=(domain,start,stream,horizon)=>{
+    const visits=new Map([[start,1]]),walk=[];let previous=start,elapsed=0;
+    // Returning to a home is an ordinary competing action once the
+    // resident has explored. A free explorer has no home attraction.
+    const resident=Boolean(start.home);
+    while(domain.length){
+     const options=domain.filter(s=>s!==previous);
+     if(!options.length)break;
+     if(resident&&walk.length)options.push(start);
+     const next=weightedChoice(options,s=>s===start&&resident?elapsed/(horizon+model.restTime):Math.exp(-gapDuration(previous.entry,s.entry)/model.restTime)/(1+(visits.get(s)||0)),stream);
+     if(next===start&&resident)break;
+     const cost=work.get(next)+gapDuration(previous.entry,next.entry)+model.socialDwell;
+     if(walk.length&&elapsed+cost>horizon)break;
+     walk.push(next);visits.set(next,(visits.get(next)||0)+1);elapsed+=cost;previous=next;
+    }
+    return walk;
    };
    // Variable-length maximum-entropy exploration with an explicit stop
    // action. Each extra visit competes against the accumulated work of
@@ -957,6 +1093,11 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
      workload+=costs[k];visited.set(candidate,visited.get(candidate)+1);mustShare=false;
     }
     for(const surface of set)visited.set(surface,(visited.get(surface)||0)+1);
+    if(walk.length){
+     const extra=explore(surfaces.filter(s=>!s.home),walk.at(-1),stream,model.restTime+workload/walk.length);
+     const next=extra[0];
+     if(next&&stream()<model.restTime/(model.restTime+work.get(next)))walk.push(next);
+    }
     return {id,primary,walk};
    });
    // Finalize shared destinations before compiling either participant.
@@ -974,16 +1115,38 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
      meetings.set(s.name,sites[count%sites.length]);slotCounts.set(s.name,count+1);
     }
     const base=buildTimeline(primary,gapDuration,manifest.clips,randomStream(seed+'|'+id+'|base'),hub,model,{meetings});
-    if(walk.length===primary.length)return base;
-    const preferred=buildTimeline(walk,gapDuration,manifest.clips,randomStream(seed+'|'+id+'|visit'),hub,model,{meetings});
-    return {...preferred,alternative:base};
+    const preferred=walk.length===primary.length?base:buildTimeline(walk,gapDuration,manifest.clips,randomStream(seed+'|'+id+'|visit'),hub,model,{meetings});
+    // Infeasible routes are repaired rather than losing an explorer.
+    // Each shorter open route uses its off-canvas seam for unused time.
+    const repairs=function*(members,total){
+     const load=new Map();
+     for(const member of members)for(const [name,spans] of member.reservations){
+      const duration=spans.reduce((sum,v)=>sum+(v.visible?v.visible[1]-v.visible[0]:0),0);
+      load.set(name,(load.get(name)||0)+duration);
+     }
+     const local=[...primary].sort((a,b)=>(load.get(a.name)||0)-(load.get(b.name)||0));
+     const others=surfaces.filter(s=>!s.home&&!primary.includes(s)).sort((a,b)=>(load.get(a.name)||0)-(load.get(b.name)||0));
+     for(let n=local.length;n>0;n--){
+      const route=buildTimeline(local.slice(0,n),gapDuration,manifest.clips,randomStream(seed+'|'+id+'|repair|'+n),new Map(),model);
+      if(route.duration<=total)yield {...route,offscreenSlack:true};
+     }
+     for(const surface of others){
+      const route=buildTimeline([surface],gapDuration,manifest.clips,randomStream(seed+'|'+id+'|repair|'+surface.entry.at),new Map(),model);
+      if(route.duration<=total)yield {...route,offscreenSlack:true};
+     }
+    };
+    return {...preferred,alternative:preferred===base?undefined:base,repairs};
    });
-   if(home){
-    const {geometry:g,home:spawn,w}=home;
+   const horizon=Math.max(manifest.clips.idle_special.duration+model.restTime,...routes.map(r=>Math.max(r.duration,r.alternative?.duration??0)));
+   const residents=homes.map(home=>{
+    const stream=randomStream(seed+'|resident|'+home.role),{geometry:g,home:spawn,w}=home;
+    const domain=surfaces.filter(s=>s!==home&&!s.home&&!s.entry.depth&&s.territory===home.territory);
+    const walk=home.role==='cosmos'?[]:explore(domain,home,stream,horizon);
+    if(walk.length)return buildTimeline([home,...walk],gapDuration,manifest.clips,stream,hub,model,{startPhase:0,residentHome:home});
     const region={spawn,lo:Math.min(spawn.x,Math.max(g.halfWidth,2*g.radius)),hi:Math.max(spawn.x,Math.min(w-g.halfWidth,w-2*g.radius))};
-    const habitat=[{...home,region}],stream=randomStream(seed+'|anchor');
-    routes.unshift(buildTimeline(habitat,gapDuration,manifest.clips,stream,hub,model,{startPhase:0,minDuration:Math.max(manifest.clips.idle_special.duration+model.restTime,...routes.map(r=>Math.max(r.duration,r.alternative?.duration??0)))}));
-   }
+    return buildTimeline([{...home,region}],gapDuration,manifest.clips,stream,hub,model,{startPhase:0,minDuration:horizon,residentHome:home});
+   });
+   routes.unshift(...residents);
    const scheduled=scheduleColony(routes,manifest.clips,manifest.unit,random,dynamics,surfaces,model.graph.social);
    colony={...scheduled,names:surfaces.map(s=>s.name),demography,target,meetingSiteCount:meetingSites.size,sharedDestinations:hub.size};
    colonyCache.set(planKey,colony);
@@ -991,26 +1154,27 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
    const names=new Map(colony.names.map((name,i)=>[name,surfaces[i].name]));
    const rename=name=>names.get(name)??name;
    const {duration,socialSeconds,radius,distribution,demography,target,meetingSiteCount,sharedDestinations}=colony;
-   const members=colony.members.map(a=>({...a,start:rename(a.start),plan:a.plan.map(p=>({name:rename(p.name),segments:p.segments})),portals:a.portals.map(p=>({...p,from:rename(p.from),to:rename(p.to)}))}));
+   const members=colony.members.map(a=>({...a,start:rename(a.start),home:rename(a.home),plan:a.plan.map(p=>({name:rename(p.name),segments:p.segments})),portals:a.portals.map(p=>({...p,from:rename(p.from),to:rename(p.to)}))}));
    const encounters=colony.encounters.map(e=>({...e,surface:rename(e.surface)}));
    const reactions=colony.reactions.map(e=>({...e,surface:rename(e.surface)}));
    const all=[],actorsBySurface=new Map();
    for(const a of members)for(const p of a.plan){
     if(!p.segments.length)continue;
     if(!actorsBySurface.has(p.name))actorsBySurface.set(p.name,[]);
-    actorsBySurface.get(p.name).push({id:a.id,phase:a.phase,anchored:a.startPhase!==undefined,segments:p.segments});
+    actorsBySurface.get(p.name).push({id:a.id,phase:a.phase,anchored:a.startPhase!==undefined&&p.name===a.home,role:a.role,segments:p.segments});
    }
    for(const s of surfaces){
     const actors=actorsBySurface.get(s.name)??[];
     if(!actors.length)continue;
-    for(const a of actors)all.push({file:s.name,actor:a.id,anchored:a.anchored,dimensions:[s.w,s.h],size:s.size,intervals:a.segments.map(v=>({clip:v.clip,at:precision(v.at),duration:precision(v.duration),from:v.from,to:v.to}))});
+    for(const a of actors)all.push({file:s.name,actor:a.id,anchored:a.anchored,role:a.role,dimensions:[s.w,s.h],size:s.size,intervals:a.segments.map(v=>({clip:v.clip,at:precision(v.at),duration:precision(v.duration),from:v.from,to:v.to}))});
     const name=s.name.replace(/\.svg$/,'-naiwa.svg');
     if(!replacements.has(s.entry))replacements.set(s.entry,[]);
     replacements.get(s.entry).push({name,viewport,theme});
+    const textureLinks=collectWardrobe(actors,manifest,motion,wardrobeDemand);
     const used=actorClips(actors);
-    jobs.push({name,input:hash(JSON.stringify([naiwaSignature,s.input,manifest.unit,motionHash,used.map(n=>[n,manifest.clips[n]]),actors,duration])),render:()=>overlay(s.svg,s,actors,duration,manifest,atlas,theme,motion,programs)});
+    jobs.push({name,input:hash(JSON.stringify([naiwaSignature,s.input,manifest.unit,motionHash,used.map(n=>[n,manifest.clips[n]]),actors,duration])),render:async()=>overlay(s.svg,s,actors,duration,manifest,atlas,theme,motion,programs,Object.keys(textureLinks).length?resolveWardrobe(textureLinks,await wardrobe()):{})});
    }
-   worlds.push({file,viewport,theme,eligible,graph,activeSurfaces:surfaces.length,surfaceTopology:surfaces.map(s=>({id:nodeId(s.entry),file:s.name,transport:s.entry.transport,source:s.entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme)?.name??null,label:s.entry.label??null,depth:s.entry.depth,dimensions:[s.w,s.h],size:s.size,displayBodyPixels:policy.readingPixels[viewport],ledge:s.ledge})),demography:{expected:demography.expected,probabilities:demography.probabilities},meetingSites:meetingSiteCount,sharedDestinations,target,population:members.length,duration:precision(duration),socialScore:precision(socialSeconds),encounters,reactions,radius,distribution,members:members.map(a=>({id:a.id,anchored:a.startPhase!==undefined,duration:precision(duration),phase:precision(a.phase),start:a.start,perches:a.perches,speed:a.speed,rest:a.rest,route:a.plan.map(p=>p.name),portals:a.portals})),perches:members.reduce((n,v)=>n+v.perches,0),surfaces:all});
+   worlds.push({file,viewport,theme,eligible,graph,activeSurfaces:surfaces.length,surfaceTopology:surfaces.map(s=>({id:nodeId(s.entry),file:s.name,transport:s.entry.transport,source:s.entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme)?.name??null,label:s.entry.label??null,territory:s.territory,role:s.role,depth:s.entry.depth,dimensions:[s.w,s.h],size:s.size,displayBodyPixels:policy.readingPixels[viewport],ledge:s.ledge})),demography:{expected:demography.expected,residents:demography.resident,explorers:demography.explorers,probabilities:demography.probabilities},meetingSites:meetingSiteCount,sharedDestinations,target,population:members.length,duration:precision(duration),socialScore:precision(socialSeconds),encounters,reactions,relationships:colony.relationships,radius,distribution,members:members.map(a=>({id:a.id,anchored:a.startPhase!==undefined,role:a.role,home:a.home,duration:precision(duration),phase:precision(a.phase),start:a.start,perches:a.perches,speed:a.speed,rest:a.rest,route:a.plan.map(p=>p.name),portals:a.portals})),perches:members.reduce((n,v)=>n+v.perches,0),surfaces:all});
 
   }
   let cursor=0;const parts=[];

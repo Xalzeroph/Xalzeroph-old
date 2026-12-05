@@ -104,12 +104,9 @@ jobs:
         if: steps.atelier-plan.outputs.render == 'true'
         run: '"$RUNNER_TEMP/blender-4.5.15-linux-x64/blender" -b --factory-startup --python-exit-code 1 --python scripts/atelier-scenes.py -- "$PWD"'
 
-      - name: Plan lossless delivery textures
-        id: delivery-plan
-        run: echo "encode=$(node scripts/profile-raster-delivery.mjs --plan)" >> "$GITHUB_OUTPUT"
-
+      # Naiwa's sparse registered costumes use the same Pillow encoder as
+      # the static raster delivery pipeline, even on data-only updates.
       - name: Install shared image encoder
-        if: steps.delivery-plan.outputs.encode == 'true'
         run: python -m pip install Pillow==13.0.0
 
       - name: Compose bilingual structural atelier

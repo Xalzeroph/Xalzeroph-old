@@ -7,15 +7,41 @@ const pAt=(s,t)=>[lerp(s.x0,s.x1,(t-s.a)/(s.b-s.a)),lerp(s.y0,s.y1,(t-s.a)/(s.b-
 export function radiusOf(clips,unit){
  return Math.max(...Object.values(clips).map(c=>Math.hypot(Math.max(Math.abs(c.x),Math.abs(c.x+c.w)),Math.max(Math.abs(c.y),Math.abs(c.y+c.h)))))/unit;
 }
-function reservations(route,phase,total,radius,blend){
+// One orientation authority shared by rendering and collision geometry.
+export const visualFacing=v=>v.clip==='crawl'||v.clip==='crawl_up'?v.from.face:v.clip==='crawl_down'?v.to.face:1;
+function clipEnvelopes(clips,unit,socialGraph){
+ const values=Object.values(clips),left=Math.min(...values.map(c=>c.x)),top=Math.min(...values.map(c=>c.y)),right=Math.max(...values.map(c=>c.x+c.w)),bottom=Math.max(...values.map(c=>c.y+c.h));
+ const pad=Math.ceil(unit/10);
+ const result=new Map();
+ for(const resident of [false,true]){
+  const boxes=new Map(Object.entries(clips).map(([name,c])=>[name,resident?[Math.max(left,c.x-pad),Math.max(top,c.y-pad),Math.min(right,c.x+c.w+pad),Math.min(bottom,c.y+c.h+pad)]:[c.x,c.y,c.x+c.w,c.y+c.h]]));
+  const reserve=new Map(boxes);
+  // Social replacement may insert any admissible native gesture in an
+  // idle window. Reserve their union, not only the current idle frame.
+  for(const [name,groups] of socialGraph){
+   const b=[...boxes.get(name)];
+   for(const group of groups)for(const item of group.sequence){
+    const c=boxes.get(typeof item==='string'?item:item.clip);
+    b[0]=Math.min(b[0],c[0]);b[1]=Math.min(b[1],c[1]);b[2]=Math.max(b[2],c[2]);b[3]=Math.max(b[3],c[3]);
+   }
+   reserve.set(name,b);
+  }
+  result.set(resident,reserve);
+ }
+ return result;
+}
+function reservations(route,phase,total,radius,policy){
  const result=new Map();
  for(const s of route.plan){
   const items=[];
   const add=(v,a,b,p,q,stationary)=>{
    if(b-a<EPS)return;
    const start=mod(a-phase,total),dt=b-a;
-   const r=radius*s.size,g=s.geometry,half=g.halfWidth,up=g.height,down=g.bottom;
-   const box=p.angle!==q.angle?[-r,-r,r,r]:p.angle===0?[-half,-up,half,down]:p.angle===90?[-down,-half,up,half]:p.angle===-90?[-up,-half,down,half]:[-r,-r,r,r];
+   const raw=policy.envelopes.get(Boolean(route.role)).get(v.clip),scale=s.size/policy.unit,face=visualFacing(v);
+   let [l,u,h,d]=raw.map(x=>x*scale);
+   if(face<0)[l,h]=[-h,-l];
+   const r=Math.hypot(Math.max(-l,h),Math.max(-u,d));
+   const box=p.angle!==q.angle?[-r,-r,r,r]:p.angle===0?[l,u,h,d]:p.angle===90?[-d,l,-u,h]:p.angle===-90?[u,-h,d,-l]:[-r,-r,r,r];
    const part=(lo,hi,u,w)=>items.push({a:lo,b:hi,x0:lerp(p.x,q.x,u),y0:lerp(p.y,q.y,u),x1:lerp(p.x,q.x,w),y1:lerp(p.y,q.y,w),r,box,size:s.size,w:s.w,h:s.h,stationary,face:p.face,clip:v.clip,segment:v});
    if(start+dt<=total+EPS)part(start,Math.min(total,start+dt),0,1);
    else{const cut=(total-start)/dt;part(start,total,0,cut);part(0,start+dt-total,cut,1);}
@@ -138,7 +164,7 @@ function unsafePhase(a,b){
  return [Math.min(...values),Math.max(...values)];
 }
 function feasiblePhaseCells(route,members,total,radius,policy,indices,repulsion){
- const own=reservations(route,0,total,radius,policy.blendTime),forbidden=[],events=[0,total];
+ const own=reservations(route,0,total,radius,policy),forbidden=[],events=[0,total];
  // A periodic overlap of two time intervals is a piecewise-affine
  // trapezoid. Accumulate its slope jumps once, instead of reconstructing
  // all shifted reservations at every candidate phase.
@@ -244,6 +270,11 @@ function closeRoute(route,total,clips,policy){
  // a single long pause at the beginning of the world.
  const delta=total-route.duration;
  if(delta<EPS)return;
+ if(route.offscreenSlack){
+  const portal=route.portals?.at(-1);
+  if(portal)portal.duration+=delta;
+  route.duration=total;return;
+ }
  const all=route.plan.flatMap(s=>s.segments.map(v=>({s,v}))).sort((a,b)=>a.v.at-b.v.at);
  const slots=all.filter(({v})=>clips[v.clip].unique===1&&v.from.angle===v.to.angle&&v.from.x===v.to.x&&v.from.y===v.to.y&&v.from.face===v.to.face);
  if(!slots.length){
@@ -252,6 +283,7 @@ function closeRoute(route,total,clips,policy){
   route.duration=total;return;
  }
  const chosen=new Set(slots.map(x=>x.v)),share=delta/slots.length;
+ const ends=slots.map(({v})=>v.at+v.duration);
  let offset=0;
  for(const {s,v} of all){
   v.at+=offset;
@@ -261,13 +293,10 @@ function closeRoute(route,total,clips,policy){
    offset+=share;
   }
  }
- for(const s of route.plan)s.segments.sort((a,b)=>a.at-b.at);
- // Derive portal times from the adjusted segment boundaries. Each walk
- // visits a surface once; idle padding must not desynchronize the portal.
+ let i=0;
  for(const portal of route.portals??[]){
-  const surface=route.plan.find(s=>s.name===portal.from);
-  const last=surface.segments.at(-1);
-  portal.at=last.at+last.duration;
+  while(i<ends.length&&ends[i]<=portal.at+EPS)i++;
+  portal.at+=i*share;
  }
  route.duration=total;
 }
@@ -280,7 +309,7 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
  const idle=new Set(socialGraph.keys());
  const gestures=[...socialGraph.values()].flat(),gestureDuration=Math.min(...gestures.map(g=>g.duration));
  const reach=Math.max(...gestures.flatMap(g=>g.sequence.map(v=>clips[typeof v==='string'?v:v.clip].w)));
- policy={...policy,idle,socialReach:reach/unit,contactTime:1/Math.max(...Object.values(clips).map(c=>c.fps)),gestureDuration};
+ policy={...policy,unit,envelopes:clipEnvelopes(clips,unit,socialGraph),idle,socialReach:reach/unit,contactTime:1/Math.max(...Object.values(clips).map(c=>c.fps)),gestureDuration};
  for(const r of routes)closeRoute(r,total,clips,policy);
  const members=[];let socialSeconds=0;
  const indices=new Map(surfaces.map((s,i)=>[s.name,i]));
@@ -293,10 +322,15 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
   // with dispersion rather than being enabled by a fixed Bernoulli gate.
   // An optional visit may compete for an occupied habitat. Search its
   // alternative walk in the same time domain rather than discarding an actor.
-  for(const route of [preferred,preferred.alternative].filter(Boolean)){
+  const candidates=function*(){
+   yield preferred;
+   if(preferred.alternative)yield preferred.alternative;
+   if(preferred.repairs)yield* preferred.repairs(members,total);
+  };
+  for(const route of candidates()){
   if(route!==preferred)closeRoute(route,total,clips,policy);
   const evaluate=phase=>{
-   const r=reservations(route,phase,total,radius,policy.blendTime);
+   const r=reservations(route,phase,total,radius,policy);
    let social=0,exchange=0,shared=0;
    for(const member of members){
     const c=compare(r,member.reservations,policy);
@@ -357,7 +391,12 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
    const v=segments[i];
    if(v.at>=end-EPS)break;
    if(locked.has(v)||!idle.has(v.clip))continue;
-   const a=Math.max(local,v.at),b=Math.min(end,v.at+v.duration);
+   let a=Math.max(local,v.at),b=Math.min(end,v.at+v.duration);
+   // Preserve the native frontal resting frame at the resident seam.
+   if(member.home===name){
+    if(v.at<EPS)a=Math.max(a,clips[v.clip].duration);
+    if(v.at+v.duration>=total-EPS)b=Math.min(b,total-clips[v.clip].duration);
+   }
    if(b-a>EPS)slots.push({member,surface,v,local:a,lo:lo+a-local,hi:lo+b-local});
   }
   return slots;
@@ -429,5 +468,5 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
    if(plan){apply(plan,source,'acknowledge');break;}
   }
  }
- return {duration:total,members,socialSeconds,radius,encounters,reactions,distribution:occupancy(members,total)};
+ return {duration:total,members,socialSeconds,radius,encounters,reactions,distribution:occupancy(members,total),relationships:[...relations].map(([pair,use])=>({actors:pair.split('|').map(Number),gestures:use.size,interactions:[...use.values()].reduce((a,b)=>a+b,0)}))};
 }
