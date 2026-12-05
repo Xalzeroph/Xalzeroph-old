@@ -1084,7 +1084,7 @@ function collectWardrobe(actors,manifest,motion,demand,palettes){
  const links={};
  for(const [role,sources] of groups){
   for(const [name,{names,frames}] of sources){
-   if(role==='native'&&frames.size>=manifest.clips[name].unique)continue;
+   // Even a full native sequence can benefit from adaptive high-DPI delivery.
    const indices=[...frames].sort((a,b)=>a-b),request={role,name,indices,palette:palettes[role]??null};
    const id=hash(JSON.stringify(request)).slice(0,24);
    if(!demand.has(id))demand.set(id,request);

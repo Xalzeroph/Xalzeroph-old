@@ -250,8 +250,14 @@ def shape_field(s,u,t,front):
     if s.get('mirror'):q=np.abs(u)-s.get('u',0)
     q=q-s.get('slope',0)*(z-.5)
     if kind=='panel':
-        width=s['w']*(1-s.get('taper',.19)*(2*z-1)**2)
-        coverage=band(t,a,b,(b-a)*.075)*smooth(1.03,.86,np.abs(q)/np.maximum(width,.01))
+        width=s['w']*(1-s.get('taper',.24)*(2*z-1)**2)
+        lateral=np.clip(np.abs(q)/np.maximum(width,.01),0,1)
+        # Curved shoulders and hem instead of rectangular decals. The shape
+        # is expressed in material coordinates, so motion cannot rotate it
+        # independently of the underlying torso.
+        neckline=a+(b-a)*(.08+.08*front)*(1-lateral*lateral)
+        hem=b-(b-a)*.10*lateral*lateral
+        coverage=smooth(neckline-(b-a)*.035,neckline+(b-a)*.035,t)*(1-smooth(hem-(b-a)*.035,hem+(b-a)*.035,t))*smooth(1.02,.91,np.abs(q)/np.maximum(width,.01))
         opening=s.get('opening',0)
         if opening:coverage*=1-front*(1-smooth(opening*.5,opening*1.5,np.abs(q)))
         return coverage
@@ -286,7 +292,9 @@ def over(rgb,alpha,color,coverage):
     rgb=(color*coverage[...,None]+rgb*(alpha*(1-coverage))[...,None])/np.maximum(a[...,None],1e-7)
     return rgb,a
 
-def dress(im,role,pose,palette,density):
+def surface(im,pose,density):
+    # Geometry, native shading and foreground segmentation are a shared
+    # observation. All outfits consume the same surface and depth ordering.
     rgba=np.asarray(im,dtype=np.float32)/255
     native,alpha=rgba[...,:3],rgba[...,3]
     lum=native@np.array([.3,.6,.1],np.float32)
@@ -294,6 +302,27 @@ def dress(im,role,pose,palette,density):
     u,t,support=np.moveaxis(field,-1,0)
     support=np.clip(support,0,1)
     skin=alpha>.5
+    # A source-guided watershed separates thick torso from thin extremities.
+    # Markers come from the measured body field and distance ridges, never
+    # from the clip name or the role. Its boundaries follow native shading.
+    distance=cv2.distanceTransform(skin.astype(np.uint8),cv2.DIST_L2,5)
+    radius=max(1.,float(distance.max()))
+    torsoSeed=(support>.88)&(distance>radius*.54)&skin
+    outsideSeed=((support<.22)|((support<.86)&(distance<radius*.24)))&skin
+    if torsoSeed.any() and outsideSeed.any():
+        markers=np.zeros(alpha.shape,np.int32)
+        markers[~skin]=3
+        markers[outsideSeed]=2
+        markers[torsoSeed]=1
+        image=np.ascontiguousarray(np.rint(native*255).astype(np.uint8))
+        cv2.watershed(image,markers)
+        # Use the foreground boundary only where the geometric field is
+        # ambiguous; the deep torso remains a stable material anchor.
+        torso=(markers==1).astype(np.float32)
+        torso=cv2.GaussianBlur(torso,(0,0),max(.45,density*.32))
+        support*=smooth(.08,.88,np.maximum(torso,smooth(.89,.99,support)))
+    # Use the sampled native contour rather than clothing opacity for the
+    # face and paws; all cut pieces share the foreground visibility field.
     core=(support>.65)&skin
     stat=lum[core] if core.any() else lum[skin]
     ref=max(float(np.median(stat)),1e-5)
@@ -317,6 +346,13 @@ def dress(im,role,pose,palette,density):
     # The source illumination supplies the local light direction.
     direction=np.array([float(lightX[core].mean()),float(lightY[core].mean())]) if core.any() else np.zeros(2)
     direction/=max(float(np.linalg.norm(direction)),1e-6)
+    return dict(native=native,alpha=alpha,u=u,t=t,support=support,occlusion=occlusion,
+        scale=scale,lighting=lighting,direction=direction,compression=compression,
+        ux=ux,uy=uy,stretch=stretch)
+
+def dress(im,role,pose,palette,density,observed):
+    native,alpha,u,t,support,occlusion,scale,lighting,direction,compression,ux,uy,stretch=(
+        observed[k] for k in ('native','alpha','u','t','support','occlusion','scale','lighting','direction','compression','ux','uy','stretch'))
     rgb=srgb_to_linear(native);outalpha=alpha.copy()
     spec=style['roles'][role]
     # The color concentration comes from the actual grouped language
@@ -326,7 +362,7 @@ def dress(im,role,pose,palette,density):
         m=style['materials'][layer['material']]
         visibility=1-layer['front']*(1-pose['front'])
         nominal=np.clip(shape_field(layer['shape'],u,t,pose['front'])*support*visibility,0,1)
-        coverage=nominal*occlusion*alpha
+        coverage=smooth(.08,.93,nominal)*occlusion*alpha
         seed=coverage>.45
         if not seed.any():continue
         # Ease is proportional to the observed body scale and material
@@ -336,16 +372,23 @@ def dress(im,role,pose,palette,density):
         outer=cv2.distanceTransform((~seed).astype(np.uint8),cv2.DIST_L2,5)
         inside=cv2.distanceTransform(seed.astype(np.uint8),cv2.DIST_L2,5)
         edge=smooth(ease+.5,max(0.,ease-.5),outer)
+        # Extend only a continuous textile edge. The native foreground
+        # remains in front, while a narrow fabric hem may leave the skin.
         coverage=np.maximum(coverage,edge*(1-alpha)*nominal)
+        coverage=np.clip(coverage,0,1)
         edgeRelief=1-np.exp(-inside/max(thickness,1e-5))
         wave=np.sin(2*math.pi*(t*(3+m['weave']*.13)+.37*u))
-        fold=thickness*m['fold']*compression*wave*edgeRelief
+        # Real fabric gathers more strongly under compressive strain; an
+        # amplitude-limited second harmonic prevents a stamped sine pattern.
+        wrinkle=wave+.27*np.sin(2*math.pi*(t*(5+m['weave']*.17)-.65*u))
+        fold=thickness*m['fold']*compression*wrinkle*edgeRelief
         height=thickness*edgeRelief+fold
         gx,gy=grad(height)
         normal=np.sqrt(1+gx*gx+gy*gy)
         diffuse=(1-.37*(gx*direction[0]+gy*direction[1]))/normal
         gloss=np.maximum(0,1/normal)**(2+8*m['roughness'])
-        seam=np.exp(-np.maximum(inside-0.5,0)/max(thickness*.75,.5))*seed
+        seam=np.exp(-np.maximum(inside-0.5,0)/max(thickness*.65,.5))*seed
+        hem=np.exp(-((inside-thickness)/max(.5,thickness*.4))**2)*seed
         # Material-scale weave is stable in UV coordinates and attenuated
         # automatically when its local screen sampling would alias.
         frequency=m['weave']
@@ -353,8 +396,8 @@ def dress(im,role,pose,palette,density):
         footprint=frequency*np.maximum(np.hypot(ux,uy),2*stretch)
         weave=detail*np.exp(-2*footprint**2)*(.06*m['roughness'])
         pigment=pattern_color(base if layer['color']=='base' else layer['color'],layer['pattern'],u,t)/255
-        shade=np.clip(lighting*(.68+.32*diffuse)*(1+weave)-.10*seam,.22,1.55)
-        cloth=np.clip(pigment*shade[...,None]+(m['sheen']*.12*gloss+.09*seam)[...,None],0,1)
+        shade=np.clip(lighting*(.63+.37*diffuse)*(1+weave)-.13*seam+.045*hem,.22,1.55)
+        cloth=np.clip(pigment*shade[...,None]+(m['sheen']*.12*gloss+.045*seam)[...,None],0,1)
         # The raised seam casts a contact shadow onto the body or underlying
         # fabric. The garment is composited as a volume, not as a skin decal.
         cast=cv2.GaussianBlur(coverage,(0,0),max(.6,thickness*.8))*(1-coverage)
@@ -399,15 +442,15 @@ def dress(im,role,pose,palette,density):
 # A single registered frame per source, pose and character, regardless of
 # language, theme, viewport, or aliases of the same source sequence.
 dressed={}
-def registered(role,name,i,pose=None,palette=None):
+def registered(role,name,i,pose=None,palette=None,prepared=None):
     c=clips[name]
     key=(role,tuple(palette or ()),c['file'],i)
     if key in dressed:return dressed[key]
     density=c['rasterScale']
     if role=='native':value=(native_frame(c,i,density),c['x'],c['y'])
     else:
-        frame,x,y=canvas(c,i,density)
-        value=(dress(frame,role,pose,palette,density),x,y)
+        frame,x,y,observation=prepared
+        value=(dress(frame,role,pose,palette,density,observation),x,y)
     dressed[key]=value
     return value
 
@@ -418,56 +461,81 @@ def encode(item):
     frames=[registered(role,name,i,palette=request["palette"]) for i in indices]
     # A shared contact-registered bounding rectangle, not independently
     # re-centered crops. Keep a transparent texel guard against filtering.
-    density=c['rasterScale']
+    master=c['rasterScale']
+    # The master retains every source sample. Delivery chooses the closest
+    # high-DPI lattice that is indistinguishable at the requested display
+    # scale within the source motion descriptor's own quantization noise.
+    pixelNeed=max(style['raster']['readingPixels'].values())*style['raster']['devicePixelRatio']/unit
+    density=min(master,max(1,round(pixelNeed)))
+    tolerance=255/15/4
     def logical_bbox(im):
         box=im.getchannel('A').getbbox()
-        return (box[0]//density,box[1]//density,math.ceil(box[2]/density),math.ceil(box[3]/density)) if box else None
+        return (box[0]//master,box[1]//master,math.ceil(box[2]/master),math.ceil(box[3]/master)) if box else None
     bounds=[(logical_bbox(im),x,y) for im,x,y in frames]
     valid=[(box,x,y) for box,x,y in bounds if box]
     if not valid:return key,None
-    x=min(X+box[0] for box,X,Y in valid)-1;y=min(Y+box[1] for box,X,Y in valid)-1
-    X=max(X+box[2] for box,X,Y in valid)+1;Y=max(Y+box[3] for box,X,Y in valid)+1
-    # Do not exceed the native global swept envelope, including its guard.
-    x=max(left,x);y=max(top,y);X=min(right,X);Y=min(bottom,Y)
+    x=max(left,min(X+box[0] for box,X,Y in valid)-1);y=max(top,min(Y+box[1] for box,X,Y in valid)-1)
+    X=min(right,max(X+box[2] for box,X,Y in valid)+1);Y=min(bottom,max(Y+box[3] for box,X,Y in valid)+1)
     w,h=X-x,Y-y
     n=len(frames)
+    def appearance(im):
+        a=im.getchannel('A')
+        # Brightness and chroma have different optical sampling bandwidths.
+        # Premultiply luminance and centered chroma by the original alpha.
+        y,cb,cr=im.convert('RGB').convert('YCbCr').split()
+        csize=(max(1,im.width//2),max(1,im.height//2))
+        return (ImageChops.multiply(y,a),a,
+            ImageChops.multiply(cb,a).resize(csize,Image.Resampling.BOX),
+            ImageChops.multiply(cr,a).resize(csize,Image.Resampling.BOX))
+    def distance(a,b):
+        return max(ImageStat.Stat(ImageChops.difference(x,y)).rms[0] for x,y in zip(a,b))
+    def crop(frame):
+        im,fx,fy=frame
+        return im.crop(tuple(v*master for v in (x-fx,y-fy,X-fx,Y-fy)))
+    # Estimate the spatial rate/distortion envelope directly from all
+    # requested frames. Never upsample a previously reduced texture.
+    if density<master:
+        for frame in frames:
+            source=crop(frame);reduced=source.resize((w*density,h*density),Image.Resampling.LANCZOS)
+            display=(max(1,round(w*pixelNeed)),max(1,round(h*pixelNeed)))
+            if distance(appearance(source.resize(display,Image.Resampling.LANCZOS)),appearance(reduced.resize(display,Image.Resampling.LANCZOS)))>tolerance:
+                density=master;break
     pw,ph=w*density,h*density
     lo=max(1,math.ceil(n/max(1,16383//ph)));hi=min(n,16383//pw)
     columns=min(range(lo,hi+1),key=lambda c:(c*math.ceil(n/c),c*pw+math.ceil(n/c)*ph))
     rows=math.ceil(n/columns)
     atlas=Image.new('RGBA',(columns*pw,rows*ph))
-    for j,(im,fx,fy) in enumerate(frames):
-        # Clip the source to exactly one cell. Transparent guard pixels
-        # cannot leak into neighbors even for a cropped registered frame.
-        cell=im.crop(tuple(v*density for v in (x-fx,y-fy,X-fx,Y-fy)))
+    for j,frame in enumerate(frames):
+        cell=crop(frame)
+        if density!=master:cell=cell.resize((pw,ph),Image.Resampling.LANCZOS)
         atlas.paste(cell,((j%columns)*pw,(j//columns)*ph))
-    buf=io.BytesIO();atlas.save(buf,'WEBP',lossless=True,method=4,exact=False)
-    data=buf.getvalue()
-    if role!='native':
-        # The costume is newly authored art. Select an efficient high-quality
-        # encoding only when alpha is exact and every cell remains within
-        # one quarter of the registered 4-bit appearance descriptor step.
-        # Original uncostumed sprites are never re-encoded lossily.
-        candidate=io.BytesIO()
-        atlas.save(candidate,'WEBP',quality=90,alpha_quality=100,method=4,exact=False)
-        packed=candidate.getvalue()
-        if len(packed)<len(data):
-            decoded=Image.open(io.BytesIO(packed)).convert('RGBA')
-            alpha=atlas.getchannel('A')
-            if ImageChops.difference(alpha,decoded.getchannel('A')).getbbox() is None:
-                tolerance=255/15/4
-                error=Image.merge('RGB',[ImageChops.multiply(ImageChops.difference(a,b),alpha) for a,b in zip(atlas.convert('RGB').split(),decoded.convert('RGB').split())])
-                accepted=True
-                for j in range(n):
-                    q=(j%columns*pw,j//columns*ph,(j%columns+1)*pw,(j//columns+1)*ph)
-                    if max(ImageStat.Stat(error.crop(q)).rms)>tolerance:
-                        accepted=False;break
-                if accepted:data=packed
-    if role=='native':
+    # Encode against the actual high-DPI appearance, not individual noisy
+    # subpixel RGB differences. Alpha stays exact; premultiplied color
+    # error is measured per cell so difficult gestures cannot be hidden
+    # by averaging them together with easy frames.
+    cells=[(j%columns*pw,j//columns*ph,(j%columns+1)*pw,(j//columns+1)*ph) for j in range(n)]
+    reference=[appearance(atlas.crop(q)) for q in cells]
+    def candidate(quality):
+        buf=io.BytesIO()
+        atlas.save(buf,'WEBP',quality=quality,alpha_quality=100,method=4,exact=False)
+        packed=buf.getvalue()
+        with Image.open(io.BytesIO(packed)) as original:decoded=original.convert('RGBA')
+        if ImageChops.difference(atlas.getchannel('A'),decoded.getchannel('A')).getbbox():return None
+        for q,ref in zip(cells,reference):
+            if distance(ref,appearance(decoded.crop(q)))>tolerance:return None
+        return packed
+    # Quality is searched around the source encoder's authored quality.
+    # The lowest accepted rate is found without always building a lossless
+    # atlas first; lossless is reserved for cases outside the codec envelope.
+    data=candidate(78)
+    if data is None:data=candidate(88)
+    if data is None:data=candidate(95)
+    if data is None:
+        buf=io.BytesIO();atlas.save(buf,'WEBP',lossless=True,method=4,exact=False)
+        data=buf.getvalue()
+    if role=='native' and density==master:
         original=(ROOT/'assets/naiwa'/c['file']).stat().st_size
-        # Never regress native transport or decode footprint to obtain a
-        # sparse atlas. It must be a strict win in both dimensions.
-        if len(data)>=original or atlas.width*atlas.height>=c['columns']*c['w']*c['rows']*c['h']*density*density:
+        if len(data)>=original or atlas.width*atlas.height>=c['columns']*c['w']*c['rows']*c['h']*master*master:
             return key,None
     return key,{'file':role+'-'+name+'-'+key+'.webp','x':x,'y':y,'w':w,'h':h,'columns':columns,'rows':rows,
                 'rasterScale':density,'index':{i:j for j,i in enumerate(indices)},'uri':'data:image/webp;base64,'+base64.b64encode(data).decode('ascii')}
@@ -496,7 +564,10 @@ with ThreadPoolExecutor(max_workers=max(1,workers)) as pool:
         name=canonical[file]
         if wanted:
             for i,pose in registered_poses(clips[name],wanted):
-                for role,palette in wanted[i]:registered(role,name,i,pose,palette)
+                density=clips[name]['rasterScale']
+                frame,x,y=canvas(clips[name],i,density)
+                prepared=(frame,x,y,surface(frame,pose,density))
+                for role,palette in wanted[i]:registered(role,name,i,pose,palette,prepared)
         result.update(pool.map(encode,batch))
         dressed.clear()
         sources.pop(file,None)
