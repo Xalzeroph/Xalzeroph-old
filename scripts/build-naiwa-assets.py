@@ -1,71 +1,116 @@
-"""Build native-rate, fixed-anchor and deduplicated Naiwa texture atlases."""
-import subprocess, sys, argparse, hashlib, json, math, statistics
+"""Build native-source high-density texture atlases in fixed logical coordinates."""
+import argparse, hashlib, json, math, os, shutil, subprocess, sys, tarfile, tempfile, urllib.request
 from pathlib import Path
 from PIL import Image
-parser=argparse.ArgumentParser()
-parser.add_argument('--library',type=Path,required=True)
-parser.add_argument('--original',type=Path,required=True)
-parser.add_argument('--output',type=Path,required=True)
-args=parser.parse_args()
-out=args.output;out.mkdir(parents=True,exist_ok=True)
-repo=args.library/'repositories/ChanglinY__naiwa'
-assets=repo/'media/assets'
-upstream=json.loads((repo/'index.json').read_text(encoding='utf-8'))
-unit=72;standing=54
-manifest={'schema':2,'unit':unit,'sources':[{'repo':'ChanglinY/naiwa','commit':upstream['commit'],'rights':'No explicit repository media license located; underlying character rights not verified.'},{'repo':'tzshuai07/naiwa','commit':'ee5d4a4fbfea6214de6fc296cf6234eb3befeb75','rights':'Repository MIT; original character rights not established by code license.'}],'clips':{}}
-def load(p):return Image.open(p).convert('RGBA')
-def bounds(im):return im.getchannel('A').point(lambda v:255 if v>16 else 0).getbbox()
-def anchor(im):
-    x,y,X,Y=bounds(im)
-    return ((x+X)/2,Y,standing/(Y-y))
-reference=anchor(load(next((assets/'idle_belly').glob('*.png'))))
-original=sorted(args.original.glob('naiwa_*.webp'))
-origin=anchor(load(original[0]))
-def pack(name,files,fps,registration):
-    images=[load(p) for p in files]
-    cx,cy,scale=registration
-    boxes=[bounds(im) for im in images]
-    valid=[b for b in boxes if b]
-    # One camera scale and world-space contact anchor for every frame, including
-    # transitions and falls. Never independently crop and rescale the body.
-    x=math.floor(min(b[0] for b in valid)*scale-cx*scale)-2
-    y=math.floor(min(b[1] for b in valid)*scale-cy*scale)-2
-    X=math.ceil(max(b[2] for b in valid)*scale-cx*scale)+2
-    Y=math.ceil(max(b[3] for b in valid)*scale-cy*scale)+2
-    w,h=X-x,Y-y
-    cellw,cellh=w+2,h+2
-    unique=[];ids={};sequence=[]
-    for im,b in zip(images,boxes):
-        f=Image.new('RGBA',(cellw,cellh))
-        if b:
-            a,c,d,e=b
-            l=round(a*scale-cx*scale)-x+1
-            t=round(c*scale-cy*scale)-y+1
-            W=max(1,round(d*scale-cx*scale)-round(a*scale-cx*scale))
-            H=max(1,round(e*scale-cy*scale)-round(c*scale-cy*scale))
-            f.paste(im.crop(b).resize((W,H),Image.Resampling.LANCZOS),(l,t))
-        # Quantize only nearly transparent texels; keep the silhouette smooth.
-        key=hashlib.sha256(f.tobytes()).digest()
-        if key not in ids:
-            ids[key]=len(unique);unique.append(f)
-        sequence.append(ids[key])
-    columns=min(len(unique),max(1,math.ceil(math.sqrt(len(unique)*cellh/cellw))))
-    rows=math.ceil(len(unique)/columns)
-    atlas=Image.new('RGBA',(columns*cellw,rows*cellh))
-    for i,im in enumerate(unique):atlas.paste(im,((i%columns)*cellw,(i//columns)*cellh))
-    p=out/(name+'.webp')
-    atlas.save(p,'WEBP',quality=73,method=6,exact=False)
-    manifest['clips'][name]={'file':p.name,'columns':columns,'rows':rows,'frames':len(sequence),'unique':len(unique),'sequence':sequence,'fps':fps,'duration':max(1/fps,(len(sequence)-1)/fps),'w':cellw,'h':cellh,'x':x-1,'y':y-1,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()}
-for name in ['crawl','crawl_down','crawl_up','squat','squat_down','squat_up','idle_belly','idle_relax','idle_special','idle_transition','laugh','destroy_turn','destroy_return','destroy_sniff','destroy_slam','destroy_rise']:
-    pack(name,sorted((assets/name).glob('*.png')),24,reference)
-pack('original_laugh',original,30,origin)
-# Reuse a suffix of the same atlas for the reverse recovery; no duplicated image.
-base=manifest['clips']['original_laugh']
-seq=list(reversed(base['sequence'][370:]))
-manifest['clips']['recover']={**base,'frames':len(seq),'sequence':seq,'duration':(len(seq)-1)/base['fps']}
-(out/'recover.webp').unlink(missing_ok=True)
-(out/'manifest.json').write_text(json.dumps(manifest,separators=(',',':'))+'\n',encoding='utf-8')
-(out/'SOURCE-LICENSE.txt').write_text((args.original/'LICENSE').read_text(encoding='utf-8')+'\n\nSee manifest.json for source provenance and unresolved media rights.\n',encoding='utf-8')
-print('ATLAS',len(manifest['clips']),sum(x['frames'] for x in manifest['clips'].values()),sum(x['unique'] for k,x in manifest['clips'].items() if k!='recover'),sum(p.stat().st_size for p in out.glob('*.webp')))
 
-subprocess.run([sys.executable,str(Path(__file__).with_name("build-naiwa-motion.py")),str(out)],check=True)
+p=argparse.ArgumentParser()
+p.add_argument('output',type=Path)
+p.add_argument('--plan',action='store_true')
+a=p.parse_args()
+out=a.output
+prior=json.loads((out/'manifest.json').read_text(encoding='utf-8'))
+config=json.loads((out/'appearance.json').read_text(encoding='utf-8'))['raster']
+motion_script=Path(__file__).with_name('build-naiwa-motion.py')
+recipe=hashlib.sha256(Path(__file__).read_bytes()+motion_script.read_bytes()+json.dumps(config,sort_keys=True).encode()+json.dumps(prior['sources'],sort_keys=True).encode()).hexdigest()
+if a.plan:
+    print('true' if prior.get('buildRecipe')!=recipe else 'false')
+    sys.exit(0)
+if prior.get('buildRecipe')==recipe:
+    sys.exit(0)
+unit=prior['unit']
+standing=unit*config['standingRatio']
+target=math.ceil(max(config['readingPixels'].values())*config['devicePixelRatio']/unit)
+manifest={'schema':3,'unit':unit,'sources':prior['sources'],'buildRecipe':recipe,'clips':{}}
+
+def bounds(im):
+    return im.getchannel('A').point(lambda v:255 if v>16 else 0).getbbox()
+
+def anchor(path):
+    with Image.open(path) as source:
+        x,y,X,Y=bounds(source.convert('RGBA'))
+    return (x+X)/2,Y,standing/(Y-y)
+
+def extract(source,dest,prefix,suffix):
+    # Download only pinned source snapshots, never the moving default branch.
+    archive=dest/'source.tar.gz'
+    url='https://codeload.github.com/'+source['repo']+'/tar.gz/'+source['commit']
+    with urllib.request.urlopen(url,timeout=120) as remote,archive.open('wb') as local:
+        shutil.copyfileobj(remote,local)
+    with tarfile.open(archive,'r:gz') as tar:
+        for member in tar:
+            path=member.name.split('/',1)
+            if len(path)!=2 or not member.isfile():continue
+            name=path[1]
+            if not name.startswith(prefix+'/') or not name.endswith(suffix):continue
+            file=dest/name
+            file.parent.mkdir(parents=True,exist_ok=True)
+            with tar.extractfile(member) as original,file.open('wb') as target_file:
+                shutil.copyfileobj(original,target_file)
+    archive.unlink()
+    return dest/prefix
+
+def layout(n,w,h):
+    # Search legal WebP grid dimensions, minimizing cells and decoded perimeter.
+    lo=max(1,math.ceil(n/max(1,16383//h)))
+    hi=min(n,16383//w)
+    return min(range(lo,hi+1),key=lambda c:(c*math.ceil(n/c),c*w+math.ceil(n/c)*h))
+
+def pack(name,files,fps,registration,destination):
+    cx,cy,scale=registration
+    boxes=[]
+    for path in files:
+        with Image.open(path) as source:boxes.append(bounds(source.convert('RGBA')))
+    valid=[b for b in boxes if b]
+    x=math.floor(min(b[0] for b in valid)*scale-cx*scale)-3
+    y=math.floor(min(b[1] for b in valid)*scale-cy*scale)-3
+    X=math.ceil(max(b[2] for b in valid)*scale-cx*scale)+3
+    Y=math.ceil(max(b[3] for b in valid)*scale-cy*scale)+3
+    w,h=X-x,Y-y
+    # Logical geometry is unchanged. Recover all meaningful original samples
+    # up to the real high-DPI display requirement, not an arbitrary image size.
+    density=max(1,min(target,math.ceil(1/scale)))
+    pw,ph=w*density,h*density
+    unique=[];ids={};sequence=[]
+    for path,b in zip(files,boxes):
+        f=Image.new('RGBA',(pw,ph))
+        if b:
+            l,t,r,d=b
+            u=round(((l-cx)*scale-x)*density)
+            v=round(((t-cy)*scale-y)*density)
+            W=max(1,round(((r-cx)*scale-x)*density)-u)
+            H=max(1,round(((d-cy)*scale-y)*density)-v)
+            with Image.open(path) as source:
+                f.paste(source.convert('RGBA').crop(b).resize((W,H),Image.Resampling.LANCZOS),(u,v))
+        key=hashlib.sha256(f.tobytes()).digest()
+        if key not in ids:ids[key]=len(unique);unique.append(f)
+        sequence.append(ids[key])
+    n=len(unique);columns=layout(n,pw,ph);rows=math.ceil(n/columns)
+    atlas=Image.new('RGBA',(columns*pw,rows*ph))
+    for i,im in enumerate(unique):atlas.paste(im,(i%columns*pw,i//columns*ph))
+    file=destination/(name+'.webp')
+    atlas.save(file,'WEBP',quality=88,alpha_quality=100,method=5,exact=False)
+    manifest['clips'][name]={'file':file.name,'columns':columns,'rows':rows,'frames':len(sequence),'unique':n,'sequence':sequence,'fps':fps,'duration':max(1/fps,(len(sequence)-1)/fps),'w':w,'h':h,'x':x,'y':y,'rasterScale':density,'sourcePixelsPerUnit':1/scale,'sha256':hashlib.sha256(file.read_bytes()).hexdigest()}
+    print(name,'logical',w,h,'raster',pw,ph,'source density',round(1/scale,3),'frames',len(sequence),'bytes',file.stat().st_size,flush=True)
+
+with tempfile.TemporaryDirectory(prefix='naiwa-source-') as temp:
+    root=Path(temp)
+    first=root/'main';second=root/'original';destination=root/'atlas'
+    for folder in (first,second,destination):folder.mkdir()
+    native=extract(prior['sources'][0],first,'assets','.png')
+    original=extract(prior['sources'][1],second,'naiwa_pet/frames_30fps','.webp')
+    reference=anchor(next((native/'idle_belly').glob('*.png')))
+    frames=sorted(original.glob('naiwa_*.webp'))
+    origin=anchor(frames[0])
+    # The current manifest is the action registry, including its native rates.
+    for name,c in prior['clips'].items():
+        if name!=Path(c['file']).stem:continue
+        if name=='original_laugh':pack(name,frames,c['fps'],origin,destination)
+        else:pack(name,sorted((native/name).glob('*.png')),c['fps'],reference,destination)
+    base=manifest['clips']['original_laugh']
+    # Retain the authored source recovery suffix, independent of deduplication.
+    count=prior['clips']['recover']['frames']
+    seq=list(reversed(base['sequence'][-count:]))
+    manifest['clips']['recover']={**base,'frames':len(seq),'sequence':seq,'duration':(len(seq)-1)/base['fps']}
+    (destination/'manifest.json').write_text(json.dumps(manifest,separators=(',',':'))+'\n',encoding='utf-8')
+    subprocess.run([sys.executable,str(motion_script),str(destination)],check=True)
+    for file in destination.iterdir():shutil.copyfile(file,out/file.name)

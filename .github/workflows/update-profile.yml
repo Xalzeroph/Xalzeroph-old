@@ -109,6 +109,12 @@ jobs:
       - name: Install shared image encoder
         run: python -m pip install Pillow==13.0.0 numpy==2.5.5 opencv-python-headless==5.1.0.95
 
+      - name: Recover high-density Naiwa atlases from pinned source frames
+        run: |
+          if [ "$(python scripts/build-naiwa-assets.py assets/naiwa --plan)" = "true" ]; then
+            python scripts/build-naiwa-assets.py assets/naiwa
+          fi
+
       - name: Compose bilingual structural atelier
         run: node scripts/apply-profile-art-direction.mjs
 

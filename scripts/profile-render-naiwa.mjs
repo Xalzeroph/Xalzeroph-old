@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -10,7 +11,8 @@ import {PROFILE_FRAME_STYLE,PROFILE_TYPOGRAPHY,PROFILE_NATIVE_LAYOUT} from './pr
 
 // A compile-time world for GitHub's independent, sandboxed SVG image documents.
 // Shared nominal time, not a claim that separately loaded images share a clock.
-const policy={playbackRate:2,textureFps:30,readingPixels:{desktop:76,mobile:70},readingWidth:PROFILE_TYPOGRAPHY.renderedWidth,blendTime:0};
+const naiAppearance=JSON.parse(readFileSync(new URL('../assets/naiwa/appearance.json',import.meta.url),'utf8'));
+const policy={playbackRate:2,textureFps:30,readingPixels:naiAppearance.raster.readingPixels,readingWidth:PROFILE_TYPOGRAPHY.renderedWidth,blendTime:0};
 const precision=x=>Number(x.toFixed(8));
 const pose=(x,y,angle,face)=>({x,y,angle,face});
 const reversePose=p=>({...p,face:-p.face});
@@ -1138,7 +1140,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
  }
  const model=motionModel(manifest.clips,motion,manifest.unit);
  const dynamics={...policy,bodySpeed:model.bodySpeed,turnTime:model.turnTime,restTime:model.restTime,gaitPeriod:model.gaitPeriod,proneSourceFrame:down.sequence[settled]};
- const motionHash=await assets.sourceHash('assets/naiwa/motion.json');
+ const [motionHash,appearanceHash]=await Promise.all([assets.sourceHash('assets/naiwa/motion.json'),assets.sourceHash('assets/naiwa/appearance.json')]);
  // Only cache misses request encoded texture data, with shared in-flight reads.
  const atlasReads=new Map(),programs=new Map(),wardrobeDemand=new Map();
  let wardrobePromise;
@@ -1372,7 +1374,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
     replacements.get(s.entry).push({name,viewport,theme});
     const textureLinks=collectWardrobe(actors,manifest,motion,wardrobeDemand,model.activity.palettes);
     const used=actorClips(actors);
-    jobs.push({name,input:hash(JSON.stringify([naiwaSignature,s.input,manifest.unit,motionHash,used.map(n=>[n,manifest.clips[n]]),actors,duration,textureLinks])),render:async()=>overlay(s.svg,s,actors,duration,manifest,atlas,theme,motion,programs,Object.keys(textureLinks).length?resolveWardrobe(textureLinks,await wardrobe()):{})});
+    jobs.push({name,input:hash(JSON.stringify([naiwaSignature,s.input,manifest.unit,motionHash,appearanceHash,used.map(n=>[n,manifest.clips[n]]),actors,duration,textureLinks])),render:async()=>overlay(s.svg,s,actors,duration,manifest,atlas,theme,motion,programs,Object.keys(textureLinks).length?resolveWardrobe(textureLinks,await wardrobe()):{})});
    }
    worlds.push({file,viewport,theme,eligible,graph,activeSurfaces:surfaces.length,surfaceTopology:surfaces.map(s=>({id:nodeId(s.entry),file:s.name,transport:s.entry.transport,source:s.entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme)?.name??null,label:s.entry.label??null,territory:s.territory,role:s.role,activity:s.activity,depth:s.entry.depth,dimensions:[s.w,s.h],size:s.size,displayBodyPixels:policy.readingPixels[viewport],ledge:s.ledge})),demography:{expected:demography.expected,residents:demography.resident,explorers:demography.explorers,probabilities:demography.probabilities},meetingSites:meetingSiteCount,gatheringCapacities,sharedDestinations,target,population:members.length,duration:precision(duration),socialScore:precision(socialSeconds),encounters,reactions,relationships:colony.relationships,idle:colony.idle,memory:colony.memory,radius,distribution,members:members.map(a=>({id:a.id,identity:a.identity,anchored:a.startPhase!==undefined,role:a.role,home:a.home,duration:precision(duration),phase:precision(a.phase),start:a.start,perches:a.perches,speed:a.speed,rest:a.rest,route:a.plan.map(p=>p.name),portals:a.portals})),perches:members.reduce((n,v)=>n+v.perches,0),surfaces:all});
 

@@ -23,6 +23,8 @@ manifest = json.loads((ROOT / 'assets/naiwa/manifest.json').read_text(encoding='
 demand = json.load(sys.stdin)
 clips = manifest['clips']
 unit = manifest['unit']
+style=json.loads((ROOT/'assets/naiwa/appearance.json').read_text(encoding='utf-8'))
+cv2.setNumThreads(1)
 # The original global swept envelope remains the collision authority.
 left = min(c['x'] for c in clips.values())
 top = min(c['y'] for c in clips.values())
@@ -42,17 +44,19 @@ def mix(a,b,t):
     a,b=np.asarray(a,dtype=np.float32),np.asarray(b,dtype=np.float32)
     return a+(b-a)*np.asarray(t)[...,None]
 
-def native_frame(c,i):
+def native_frame(c,i,density):
     if c['file'] not in sources:
         sources[c['file']]=Image.open(ROOT/'assets/naiwa'/c['file']).convert('RGBA')
-    x=i%c['columns']*c['w'];y=i//c['columns']*c['h']
-    return sources[c['file']].crop((x,y,x+c['w'],y+c['h']))
+    d=c['rasterScale'];w,h=c['w']*d,c['h']*d
+    x=i%c['columns']*w;y=i//c['columns']*h
+    im=sources[c['file']].crop((x,y,x+w,y+h))
+    return im if density==d else im.resize((c['w']*density,c['h']*density),Image.Resampling.LANCZOS)
 
-def canvas(c,i):
+def canvas(c,i,density=1):
     x=max(left,c['x']-pad);y=max(top,c['y']-pad)
     X=min(right,c['x']+c['w']+pad);Y=min(bottom,c['y']+c['h']+pad)
-    frame=Image.new('RGBA',(X-x,Y-y))
-    frame.paste(native_frame(c,i),(c['x']-x,c['y']-y))
+    frame=Image.new('RGBA',((X-x)*density,(Y-y)*density))
+    frame.paste(native_frame(c,i,density),((c['x']-x)*density,(c['y']-y)*density))
     return frame,x,y
 
 def center(x,y,w):
@@ -227,109 +231,151 @@ def registered_poses(c,wanted):
         a=forward.pop(i)
         pose={key:(a[key]+previous[key])*.5 for key in ('field','head','torso','radius','front')}
         pose['crown'],pose['axis']=crown(geometries[k],pose['head'],pose['radius'])
+        # The free ornament tips respond to measured head velocity; the
+        # attachment remains at the same crown contact throughout the clip.
+        prev=max(0,k-1);nxt=min(len(sequence)-1,k+1)
+        velocity=geometries[nxt]['candidates'][path[nxt]]-geometries[prev]['candidates'][path[prev]]
+        tangent=np.array([pose['axis'][1],-pose['axis'][0]])
+        pose['sway']=float(np.tanh(np.dot(velocity,tangent)/max(pose['radius'],1.)))*min(1,k,len(sequence)-1-k)
         yield i,pose
 
-# Character identity is expressed in material coordinates, never independent
-# animation transforms. Local cloth detail inherits the native illumination.
-FABRIC={
-    'cosmos':(37,49,78),'works':(73,102,133),'contributions':(205,105,43),
-    'impact':(130,37,57),'evolution':(83,119,66),'about':(62,68,82)
-}
-def garment(role,u,t,front,palette):
-    base=mix(FABRIC[role],palette,.5) if palette else FABRIC[role];absu=np.abs(u)/(1-.16*np.clip((2*t-1)**2,0,1))
-    if role=='works':
-        alpha=band(t,.27,.84,.05)*smooth(1.06,.83,absu)
-        warp=1-smooth(.13,.24,np.abs((u*3+.5)%1-.5))
-        weft=1-smooth(.10,.22,np.abs((t*7+.5)%1-.5))
-        color=mix(base,(31,48,67),warp*.68)
-        color=mix(color,(174,159,131),weft*.54)
-        seam=(1-smooth(.035,.075,absu))*front
-        color=mix(color,(205,211,207),seam*.8)
-        pocket=band(t,.48,.65,.022)*band(u,.20,.52,.035)*front
-        color=mix(color,(49,70,94),pocket*.45)
-        pen=band(t,.40,.55,.02)*band(u,.39,.46,.025)*front
-        return mix(color,(218,224,223),pen),alpha
-    if role=='cosmos':
-        opening=smooth(.12,.31,absu)*front+(1-front)
-        alpha=band(t,.22,.76,.045)*opening*smooth(1.03,.80,absu)
-        edge=1-smooth(.018,.055,np.abs(t-.25))
-        star=(1-smooth(.025,.075,np.abs((u*2.2+.5)%1-.5)))*(1-smooth(.02,.08,np.abs((t*6+.5)%1-.5)))
-        return mix(base,(183,197,226),np.maximum(edge*.7,star)),alpha
-    if role=='contributions':
-        scarf=band(t,.23,.38,.035)*smooth(1.05,.80,absu)
-        tail=band(t,.34,.68,.04)*smooth(.28,.10,np.abs(u-.42+(t-.34)*.5))
-        strap=band(t,.36,.77,.03)*smooth(.09,.035,np.abs(u-(t-.54)*2.0))
-        bag=band(t,.59,.76,.035)*smooth(.28,.19,np.abs(u-.42))
-        color=mix(base,(240,174,94),1-smooth(.018,.045,np.abs(t-.25)))
-        use_strap=(strap>scarf)&(strap>tail)
-        use_bag=(bag>scarf)&(bag>tail)&(bag>=strap)
-        color=np.where(use_strap[...,None],(91,62,37),color)
-        color=np.where(use_bag[...,None],(123,83,51),color)
-        return color,np.maximum.reduce([scarf,tail,strap,bag])
-    if role=='impact':
-        alpha=band(t,.23,.78,.035)*(smooth(.15,.34,absu)*front+(1-front))*smooth(1.04,.81,absu)
-        trim=1-smooth(.025,.065,np.abs(t-.25))
-        clasp=(1-smooth(.11,.18,np.hypot(u,(t-.32)*2.5)))*front
-        return mix(base,(225,185,82),np.maximum(trim*.85,clasp)),np.maximum(alpha,clasp)
-    if role=='evolution':
-        bib=band(t,.43,.77,.04)*smooth(.73,.57,absu)
-        straps=band(t,.26,.53,.03)*smooth(.15,.06,np.abs(absu-.44))
-        pocket=band(t,.56,.69,.025)*smooth(.32,.24,absu)
-        color=mix(base,(136,161,104),pocket*.8)
-        color=mix(color,(221,190,115),band(t,.45,.49,.015)*straps)
-        return color,np.maximum(bib,straps)
-    alpha=band(t,.29,.78,.04)*smooth(.99,.79,absu)
-    opening=(1-smooth(.08,.28,absu))*front*(1-smooth(.45,.65,t))
-    bow=band(t,.27,.35,.02)*smooth(.29,.19,absu)*front
-    pin=(1-smooth(.06,.11,np.abs(u+.38)+np.abs(t-.43)*2.5))*front
-    color=mix(base,(223,216,198),opening)
-    color=mix(color,(108,43,61),bow)
-    return mix(color,(217,189,121),pin),alpha
+# Every role is a stack of data-defined cut pieces, textile materials,
+# surface patterns and head-local attachments. No action or role branch.
+def shape_field(s,u,t,front):
+    kind=s['type']
+    if kind=='ellipse':
+        return 1-smooth(.85,1.05,np.hypot((u-s['u'])/s['rx'],(t-s['t'])/s['ry']))
+    a,b=s['t'];z=np.clip((t-a)/(b-a),0,1)
+    q=u-s.get('u',0)
+    if s.get('mirror'):q=np.abs(u)-s.get('u',0)
+    q=q-s.get('slope',0)*(z-.5)
+    if kind=='panel':
+        width=s['w']*(1-s.get('taper',.19)*(2*z-1)**2)
+        coverage=band(t,a,b,(b-a)*.075)*smooth(1.03,.86,np.abs(q)/np.maximum(width,.01))
+        opening=s.get('opening',0)
+        if opening:coverage*=1-front*(1-smooth(opening*.5,opening*1.5,np.abs(q)))
+        return coverage
+    return band(t,a,b,(b-a)*.09)*smooth(1.02,.74,np.abs(q)/s['w'])
 
-def dress(im,role,pose,palette):
-    rgb=np.asarray(im,dtype=np.float32)
-    lum=rgb[...,:3]@np.array([.3,.6,.1],np.float32)
-    u,t,support=np.moveaxis(pose['field'],-1,0)
-    color,coverage=garment(role,u,t,pose['front'],palette)
-    # Preserve compact foreground hands, facial details and the alpha contour.
-    # Broad original illumination still shapes every woven or embroidered texel.
-    alpha=rgb[...,3]/255
-    # Source shadows modulate fabric illumination, not cut holes in it.
-    # Only the compact dark paws and facial details are foreground skin.
-    occlusion=cv2.GaussianBlur(smooth(58,112,lum),(0,0),.55)
-    coverage=np.clip(coverage*support*occlusion,0,1)
-    body=(support>.8)&(alpha>.8)
-    reference=max(1.,float(np.median(lum[body])) if body.any() else float(lum.max()))
-    shade=np.clip(lum/reference,.36,1.32)
-    cloth=np.clip(color*shade[...,None],0,255)
-    out=rgb.copy()
-    out[...,:3]=mix(rgb[...,:3],cloth,coverage)
-    out=Image.fromarray(np.rint(out).astype(np.uint8),'RGBA')
-    if role not in ('cosmos','impact','evolution'):return out
-    # The crown is a tracked head-local contact point. All ornaments have
-    # visible attachment bases and remain close to the native head silhouette.
-    hx,hy=pose['crown'];ax,ay=pose['axis'];bx,by=ay,-ax
-    r=pose['radius'];S=3
-    layer=Image.new('RGBA',(im.width*S,im.height*S));d=ImageDraw.Draw(layer)
-    def xy(u,v):return (round((hx+bx*u+ax*v)*S),round((hy+by*u+ay*v)*S))
-    def line(points,color,width=1):
-        d.line([xy(*p) for p in points],fill=color,width=max(1,round(width*S)),joint='curve')
-    def poly(points,color):d.polygon([xy(*p) for p in points],fill=color)
-    if role=='cosmos':
-        line([(math.cos(a)*r*.9,.24*r-math.sin(a)*r*.35) for a in [i*math.pi/12 for i in range(13)]],(158,170,199,255),.8)
-        u,v=r*.55,-r*.30;k=r*.40
-        poly([(u,v-k),(u+k*.25,v-k*.23),(u+k,v),(u+k*.25,v+k*.23),(u,v+k),(u-k*.25,v+k*.23),(u-k,v),(u-k*.25,v-k*.23)],(224,219,244,255))
-    elif role=='impact':
-        for sign in (-1,1):
-            line([(sign*r*.22,r*.10),(sign*r*.66,r*.08),(sign*r*.93,-r*.34)],(150,109,39,255),.75)
-            for k in range(3):
-                a=sign*r*(.37+k*.20);b=r*(.08-k*.10)
-                poly([(a,b),(a+sign*r*.30,b-r*.27),(a+sign*r*.11,b+r*.05)],(238,198,86,255))
-    else:
-        line([(0,r*.20),(0,-r*.80)],(58,104,44,255),.9)
-        poly([(0,-r*.48),(-r*.58,-r*.98),(-r*.61,-r*.51)],(116,163,77,255))
-        poly([(0,-r*.52),(r*.60,-r*1.03),(r*.50,-r*.50)],(76,134,55,255))
-    return Image.alpha_composite(out,layer.resize(im.size,Image.Resampling.LANCZOS))
+def pattern_color(base,patterns,u,t):
+    value=np.broadcast_to(np.asarray(base,np.float32),(*u.shape,3)).copy()
+    for p in patterns:
+        fu,fv=p['frequency'];w=p['width']
+        pu=1-smooth(w*.65,w*1.35,np.abs((u*fu+.5)%1-.5))
+        pv=1-smooth(w*.65,w*1.35,np.abs((t*fv+.5)%1-.5))
+        if p['type']=='plaid':
+            value=mix(value,p['colors'][0],pu*p['strength'][0])
+            value=mix(value,p['colors'][1],pv*p['strength'][1])
+        else:value=mix(value,p['color'],pu*pv*p['strength'])
+    return value
+
+def grad(im):
+    im=np.asarray(im,dtype=np.float32)
+    return cv2.Sobel(im,cv2.CV_32F,1,0,ksize=3,scale=.125),cv2.Sobel(im,cv2.CV_32F,0,1,ksize=3,scale=.125)
+
+def over(rgb,alpha,color,coverage):
+    a=coverage+alpha*(1-coverage)
+    rgb=(color*coverage[...,None]+rgb*(alpha*(1-coverage))[...,None])/np.maximum(a[...,None],1e-7)
+    return rgb,a
+
+def dress(im,role,pose,palette,density):
+    rgba=np.asarray(im,dtype=np.float32)/255
+    native,alpha=rgba[...,:3],rgba[...,3]
+    lum=native@np.array([.3,.6,.1],np.float32)
+    field=cv2.resize(pose['field'],(im.width,im.height),interpolation=cv2.INTER_CUBIC) if density!=1 else pose['field']
+    u,t,support=np.moveaxis(field,-1,0)
+    support=np.clip(support,0,1)
+    skin=alpha>.5
+    core=(support>.65)&skin
+    stat=lum[core] if core.any() else lum[skin]
+    ref=max(float(np.median(stat)),1e-5)
+    lo,hi=np.quantile(stat,[.06,.25])
+    # Dark foreground details are preserved using local source contrast,
+    # rather than a fixed yellow color or a per-animation occlusion rule.
+    occlusion=smooth(lo*.62,max(hi*.88,lo*.62+1e-5),lum)
+    local=cv2.GaussianBlur(lum*alpha,(0,0),density)/np.maximum(cv2.GaussianBlur(alpha,(0,0),density),1e-5)
+    contrast=np.maximum(local-lum,0)
+    threshold=max(float(np.quantile(contrast[core],.9)) if core.any() else .05,1/255)
+    occlusion*=1-smooth(threshold,threshold*2.6,contrast)*(1-smooth(lo,hi+1e-5,lum))
+    ux,uy=grad(u);tx,ty=grad(t)
+    stretch=np.hypot(tx,ty)
+    typical=max(float(np.median(stretch[core])) if core.any() else 1/density,1e-6)
+    strain=np.clip(np.log(np.maximum(stretch,typical*.2)/typical),-1.5,1.5)
+    # Inverse material-coordinate compression determines where fabric gathers.
+    compression=np.maximum(strain,0)
+    scale=max(1.,math.sqrt(float(alpha.sum())))
+    lighting=np.clip(lum/ref,.32,1.48)
+    lightX,lightY=grad(cv2.GaussianBlur(lum,(0,0),max(.6,density*.7)))
+    # The source illumination supplies the local light direction.
+    direction=np.array([float(lightX[core].mean()),float(lightY[core].mean())]) if core.any() else np.zeros(2)
+    direction/=max(float(np.linalg.norm(direction)),1e-6)
+    rgb=native.copy();outalpha=alpha.copy()
+    spec=style['roles'][role]
+    base=mix(spec['base'],palette,.5) if palette else spec['base']
+    for layer in spec['layers']:
+        m=style['materials'][layer['material']]
+        visibility=1-layer['front']*(1-pose['front'])
+        nominal=np.clip(shape_field(layer['shape'],u,t,pose['front'])*support*visibility,0,1)
+        coverage=nominal*occlusion*alpha
+        seed=coverage>.45
+        if not seed.any():continue
+        # Ease is proportional to the observed body scale and material
+        # construction. Only connected cloth edges may extend off the body.
+        thickness=max(.5,m['thickness']*scale)
+        ease=m['ease']*scale
+        outer=cv2.distanceTransform((~seed).astype(np.uint8),cv2.DIST_L2,5)
+        inside=cv2.distanceTransform(seed.astype(np.uint8),cv2.DIST_L2,5)
+        edge=smooth(ease+.5,max(0.,ease-.5),outer)
+        coverage=np.maximum(coverage,edge*(1-alpha)*nominal)
+        edgeRelief=1-np.exp(-inside/max(thickness,1e-5))
+        wave=np.sin(2*math.pi*(t*(3+m['weave']*.13)+.37*u))
+        fold=thickness*m['fold']*compression*wave*edgeRelief
+        height=thickness*edgeRelief+fold
+        gx,gy=grad(height)
+        normal=np.sqrt(1+gx*gx+gy*gy)
+        diffuse=(1-.37*(gx*direction[0]+gy*direction[1]))/normal
+        gloss=np.maximum(0,1/normal)**(2+8*m['roughness'])
+        seam=np.exp(-np.maximum(inside-0.5,0)/max(thickness*.75,.5))*seed
+        # Material-scale weave is stable in UV coordinates and attenuated
+        # automatically when its local screen sampling would alias.
+        frequency=m['weave']
+        detail=np.cos(2*math.pi*u*frequency)*np.cos(2*math.pi*t*frequency*2)
+        footprint=frequency*np.maximum(np.hypot(ux,uy),2*stretch)
+        weave=detail*np.exp(-2*footprint**2)*(.06*m['roughness'])
+        pigment=pattern_color(base if layer['color']=='base' else layer['color'],layer['pattern'],u,t)/255
+        shade=np.clip(lighting*(.68+.32*diffuse)*(1+weave)-.10*seam,.22,1.55)
+        cloth=np.clip(pigment*shade[...,None]+(m['sheen']*.12*gloss+.09*seam)[...,None],0,1)
+        # The raised seam casts a contact shadow onto the body or underlying
+        # fabric. The garment is composited as a volume, not as a skin decal.
+        cast=cv2.GaussianBlur(coverage,(0,0),max(.6,thickness*.8))*(1-coverage)
+        rgb*=1-(cast*.22)[...,None]
+        rgb,outalpha=over(rgb,outalpha,cloth,coverage)
+    out=Image.fromarray(np.rint(np.clip(np.dstack((rgb,outalpha)),0,1)*255).astype(np.uint8),'RGBA')
+    crownSpec=spec.get('crown')
+    if not crownSpec:return out
+    hx,hy=(pose['crown']+.5)*density-.5
+    ax,ay=pose['axis'];bx,by=ay,-ax
+    r=pose['radius']*density
+    mat=style['materials'][crownSpec['material']]
+    # Free tips bend smoothly under head motion while their bases stay fixed.
+    def xy(p):
+        u,v=p
+        u-=pose['sway']*mat['flex']*max(0.,-v)**2*.32
+        return round(hx+r*(bx*u+ax*v)),round(hy+r*(by*u+ay*v))
+    layer=Image.new('RGBA',im.size);d=ImageDraw.Draw(layer)
+    for part in crownSpec['paths']:
+        pts=[xy(p) for p in part['points']]
+        c=tuple(part['color'])+(255,)
+        if part['type']=='line':
+            d.line(pts,fill=c,width=max(1,round(part['width']*r)),joint='curve')
+        else:d.polygon(pts,fill=c)
+    pixels=np.asarray(layer,dtype=np.float32)/255
+    mask=pixels[...,3]
+    depth=cv2.distanceTransform((mask>.1).astype(np.uint8),cv2.DIST_L2,5)
+    dx,dy=grad(depth)
+    bevel=np.clip(1-.26*(dx*direction[0]+dy*direction[1]),.65,1.25)
+    pixels[...,:3]=np.clip(pixels[...,:3]*bevel[...,None]+(.13*mat['sheen']*np.exp(-depth/max(.5,density*.5)))[...,None],0,1)
+    return Image.alpha_composite(out,Image.fromarray(np.rint(pixels*255).astype(np.uint8),'RGBA'))
 
 # A single registered frame per source, pose and character, regardless of
 # language, theme, viewport, or aliases of the same source sequence.
@@ -338,10 +384,11 @@ def registered(role,name,i,pose=None,palette=None):
     c=clips[name]
     key=(role,tuple(palette or ()),c['file'],i)
     if key in dressed:return dressed[key]
-    if role=='native':value=(native_frame(c,i),c['x'],c['y'])
+    density=c['rasterScale']
+    if role=='native':value=(native_frame(c,i,density),c['x'],c['y'])
     else:
-        frame,x,y=canvas(c,i)
-        value=(dress(frame,role,pose,palette),x,y)
+        frame,x,y=canvas(c,i,density)
+        value=(dress(frame,role,pose,palette,density),x,y)
     dressed[key]=value
     return value
 
@@ -352,7 +399,11 @@ def encode(item):
     frames=[registered(role,name,i,palette=request["palette"]) for i in indices]
     # A shared contact-registered bounding rectangle, not independently
     # re-centered crops. Keep a transparent texel guard against filtering.
-    bounds=[(im.getbbox(),x,y) for im,x,y in frames]
+    density=c['rasterScale']
+    def logical_bbox(im):
+        box=im.getchannel('A').getbbox()
+        return (box[0]//density,box[1]//density,math.ceil(box[2]/density),math.ceil(box[3]/density)) if box else None
+    bounds=[(logical_bbox(im),x,y) for im,x,y in frames]
     valid=[(box,x,y) for box,x,y in bounds if box]
     if not valid:return key,None
     x=min(X+box[0] for box,X,Y in valid)-1;y=min(Y+box[1] for box,X,Y in valid)-1
@@ -361,16 +412,16 @@ def encode(item):
     x=max(left,x);y=max(top,y);X=min(right,X);Y=min(bottom,Y)
     w,h=X-x,Y-y
     n=len(frames)
-    columns=min(range(1,n+1),key=lambda c:(c*math.ceil(n/c),c*w+math.ceil(n/c)*h))
+    pw,ph=w*density,h*density
+    lo=max(1,math.ceil(n/max(1,16383//ph)));hi=min(n,16383//pw)
+    columns=min(range(lo,hi+1),key=lambda c:(c*math.ceil(n/c),c*pw+math.ceil(n/c)*ph))
     rows=math.ceil(n/columns)
-    if columns*w>16383 or rows*h>16383:
-        columns=max(1,math.ceil(math.sqrt(n*h/w)));rows=math.ceil(n/columns)
-    atlas=Image.new('RGBA',(columns*w,rows*h))
+    atlas=Image.new('RGBA',(columns*pw,rows*ph))
     for j,(im,fx,fy) in enumerate(frames):
         # Clip the source to exactly one cell. Transparent guard pixels
         # cannot leak into neighbors even for a cropped registered frame.
-        cell=im.crop((x-fx,y-fy,X-fx,Y-fy))
-        atlas.paste(cell,((j%columns)*w,(j//columns)*h))
+        cell=im.crop(tuple(v*density for v in (x-fx,y-fy,X-fx,Y-fy)))
+        atlas.paste(cell,((j%columns)*pw,(j//columns)*ph))
     buf=io.BytesIO();atlas.save(buf,'WEBP',lossless=True,method=4,exact=False)
     data=buf.getvalue()
     if role!='native':
@@ -389,7 +440,7 @@ def encode(item):
                 error=Image.merge('RGB',[ImageChops.multiply(ImageChops.difference(a,b),alpha) for a,b in zip(atlas.convert('RGB').split(),decoded.convert('RGB').split())])
                 accepted=True
                 for j in range(n):
-                    q=(j%columns*w,j//columns*h,(j%columns+1)*w,(j//columns+1)*h)
+                    q=(j%columns*pw,j//columns*ph,(j%columns+1)*pw,(j//columns+1)*ph)
                     if max(ImageStat.Stat(error.crop(q)).rms)>tolerance:
                         accepted=False;break
                 if accepted:data=packed
@@ -397,29 +448,37 @@ def encode(item):
         original=(ROOT/'assets/naiwa'/c['file']).stat().st_size
         # Never regress native transport or decode footprint to obtain a
         # sparse atlas. It must be a strict win in both dimensions.
-        if len(data)>=original or atlas.width*atlas.height>=c['columns']*c['w']*c['rows']*c['h']:
+        if len(data)>=original or atlas.width*atlas.height>=c['columns']*c['w']*c['rows']*c['h']*density*density:
             return key,None
     return key,{'file':role+'-'+name+'-'+key+'.webp','x':x,'y':y,'w':w,'h':h,'columns':columns,'rows':rows,
-                'index':{i:j for j,i in enumerate(indices)},'uri':'data:image/webp;base64,'+base64.b64encode(data).decode('ascii')}
+                'rasterScale':density,'index':{i:j for j,i in enumerate(indices)},'uri':'data:image/webp;base64,'+base64.b64encode(data).decode('ascii')}
 
-# Compile all material fields once, then share them across the six outfits.
-requests={}
-for request in demand.values():
-    name,role=request['name'],request['role']
-    palette=tuple(request['palette'] or ())
-    c=clips[name]
-    for i in request['indices']:
-        if role=='native':registered(role,name,i,palette=palette)
-        else:requests.setdefault(c['file'],{}).setdefault(i,set()).add((role,palette))
+# Work on one source atlas at a time. Shared material coordinates are
+# computed once and dressed textures are released after sparse encoding.
+batches={}
+for key,request in demand.items():
+    c=clips[request['name']]
+    batches.setdefault(c['file'],[]).append((key,request))
 canonical={}
 for name,c in clips.items():
     if c['file'] not in canonical or len(c['sequence'])>len(clips[canonical[c['file']]]['sequence']):
         canonical[c['file']]=name
-for file,wanted in requests.items():
-    name=canonical[file]
-    for i,pose in registered_poses(clips[name],wanted):
-        for role,palette in wanted[i]:registered(role,name,i,pose,palette)
 workers=min(len(demand) or 1,os.process_cpu_count() if hasattr(os,'process_cpu_count') else os.cpu_count() or 1,int(os.environ.get('UV_THREADPOOL_SIZE','4')))
+result={}
 with ThreadPoolExecutor(max_workers=max(1,workers)) as pool:
-    result=dict(pool.map(encode,demand.items()))
+    for file,batch in batches.items():
+        wanted={}
+        for _,request in batch:
+            name,role=request['name'],request['role']
+            palette=tuple(request['palette'] or ())
+            for i in request['indices']:
+                if role=='native':registered(role,name,i,palette=palette)
+                else:wanted.setdefault(i,set()).add((role,palette))
+        name=canonical[file]
+        if wanted:
+            for i,pose in registered_poses(clips[name],wanted):
+                for role,palette in wanted[i]:registered(role,name,i,pose,palette)
+        result.update(pool.map(encode,batch))
+        dressed.clear()
+        sources.pop(file,None)
 json.dump(result,sys.stdout,separators=(',',':'))

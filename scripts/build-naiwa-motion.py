@@ -20,8 +20,9 @@ for name,c in m['clips'].items():
     atlas=atlases[c['file']]
     imgs={}
     for i in set(c['sequence']):
-        x=(i%c['columns'])*c['w'];y=(i//c['columns'])*c['h']
-        crop=atlas.crop((x,y,x+c['w'],y+c['h']))
+        d=c['rasterScale'];w,h=c['w']*d,c['h']*d
+        x=(i%c['columns'])*w;y=(i//c['columns'])*h
+        crop=atlas.crop((x,y,x+w,y+h)).resize((c['w'],c['h']),Image.Resampling.LANCZOS)
         frame=Image.new('RGBA',(m['unit']*2,m['unit']*2))
         frame.paste(crop,(m['unit']+c['x'],m['unit']+c['y']))
         alpha=frame.getchannel('A')
