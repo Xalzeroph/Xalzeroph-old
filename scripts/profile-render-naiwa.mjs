@@ -358,7 +358,10 @@ function buildMotionGraph(clips,motion,stats){
  const loopable=new Set(native.filter(n=>n.activity<=low&&d(n.start,n.end)<=tolerance).map(n=>n.name));
  const social=new Map(rest.map(r=>[r.name,groups(r.start,r.end).filter(g=>g.activity>0&&g.seam<=tolerance)]));
  const transitions=clips.lie_down.duration+clips.rise_from_rest.duration;
- social.set('rest_prone',social.get('idle_belly').map(g=>({...g,sequence:['rise_from_rest',...g.sequence,'lie_down'],duration:g.duration+transitions,activity:(g.activity*g.duration+stats.get('lie_down').activity*transitions)/(g.duration+transitions)})));
+ const prone=social.get('idle_belly').map(g=>({...g,sequence:['rise_from_rest',...g.sequence,'lie_down'],duration:g.duration+transitions,activity:(g.activity*g.duration+stats.get('lie_down').activity*transitions)/(g.duration+transitions)}));
+ const stir=stats.get('prone_stir');
+ if(stir.activity>0)prone.unshift({sequence:['prone_stir'],duration:stir.duration,activity:stir.activity,seam:0,maxSeam:0,index:prone.length});
+ social.set('rest_prone',prone);
  return {gestures,loopable,social,tolerance,transitionLimit,nodes:nodes.length};
 }
 function motionModel(clips,motion,unit){
@@ -393,7 +396,7 @@ function motionModel(clips,motion,unit){
  const restSamples=[...stats.entries()].filter(([n,v])=>!clips[n].source&&v.activity>0&&v.activity<=lowActivity).map(([,v])=>v.duration);
  const restTime=median(restSamples),turnTime=gaitPeriod/4;
  const activities=groups.map(g=>g.activity),activityScale=Math.max(...activities,stats.get('crawl').activity,Number.EPSILON);
- const socialDwell=2*median(graph.social.get('idle_belly').map(g=>g.duration))+gaitPeriod;
+ const socialDwell=2*median(graph.social.get('rest_prone').map(g=>g.duration))+gaitPeriod;
  const socialReach=Math.max(...[...graph.social.values()].flatMap(gs=>gs.flatMap(g=>g.sequence.map(v=>clips[typeof v==='string'?v:v.clip].w))))/unit;
  return {bodySpeed,gaitPeriod,turnTime,restTime,groups,stats,activityScale,restSamples,graph,socialDwell,socialReach};
 }
@@ -506,16 +509,32 @@ function affinity(a,b,context){
  return sum/(A.length*B.length);
 }
 const interest=(s,previous,context)=>Math.exp(s.activity.rank-.5+affinity(previous,s,context));
+// A semantic habitat is independent of render offset, locale text and theme.
+const habitatKeys=s=>s.activity.repositories.length?s.activity.repositories.map(id=>'repo:'+id):['section:'+(s.territory??'profile')];
+const exposure=(memory,s)=>habitatKeys(s).reduce((n,key)=>n+(memory?.[key]||0),0)/habitatKeys(s).length;
+function explorerIdentities(sets,activity){
+ const counts=new Map();
+ return sets.map(set=>{
+  const evidence=new Map();
+  for(const s of set)for(const key of habitatKeys(s)){
+   const weight=key.startsWith('repo:')?1+(activity.repositories[key.slice(5)]??0):1;
+   evidence.set(key,(evidence.get(key)||0)+weight/habitatKeys(s).length);
+  }
+  const key=[...evidence].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0]?.[0]??'section:profile';
+  const ordinal=counts.get(key)||0;counts.set(key,ordinal+1);
+  return 'explorer:'+key+':'+ordinal;
+ });
+}
 // Advance only on the source snapshot's date. Rebuilding the same day
 // reuses its baseline; a repeated workflow cannot compound simulated history.
 function priorMemory(previous,activity){
  const date=activity.asOf;
- if(!previous||previous.date>date)return {date,baseline:{individual:{},pairs:{}}};
- if(previous.date===date)return {date,baseline:previous.baseline};
+ if(!previous||previous.date>date)return {date,baseline:{individual:{},pairs:{},visits:{}}};
+ if(previous.date===date)return {date,baseline:{...previous.baseline,visits:previous.baseline.visits??{}}};
  const days=(Date.parse(date)-Date.parse(previous.date))/86400000;
  const retention=Math.exp(-days*activity.cadence);
  const decay=rows=>Object.fromEntries(Object.entries(rows).map(([id,values])=>[id,Object.fromEntries(Object.entries(values).map(([key,n])=>[key,n*retention]))]));
- return {date,baseline:{individual:decay(previous.next.individual),pairs:decay(previous.next.pairs)}};
+ return {date,baseline:{individual:decay(previous.next.individual),pairs:decay(previous.next.pairs),visits:decay(previous.next.visits??{})}};
 }
 function behavior(random,model,role){
  // Measure actual played clips, rather than treating all stationary
@@ -1061,10 +1080,9 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
   const b=Buffer.from(c.features,'base64'),stride=motion.featureSize/2;
   c.features=Array.from({length:b.length/stride},(_,i)=>Uint8Array.from({length:motion.featureSize},(_,j)=>j%2?b[i*stride+(j>>1)]&15:b[i*stride+(j>>1)]>>4));
  }
- // Select a low, elongated and settled native silhouette, not merely a
- // low centroid (a crouching upright pose can have the same centroid).
+ // Select a low, elongated and settled native silhouette, not merely a low centroid.
  const down=manifest.clips.crawl_down,desc=motion.clips.crawl_down,side=Math.sqrt(motion.featureSize/2);
- let deepest=Infinity,settled=0;
+ let deepest=Infinity,settled=0;const heights=[];
  for(const [i,feature] of desc.features.entries()){
   let left=side,right=-1,top=side,bottom=-1;
   for(let y=0;y<side;y++)for(let x=0;x<side;x++)if(feature[y*side+x]){
@@ -1077,7 +1095,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
   }
   const shape=(bottom-top+1+head/Math.max(Number.EPSILON,mass))/(right-left+1);
   const change=(featureDistance(feature,desc.features[Math.max(0,i-1)])+featureDistance(feature,desc.features[Math.min(desc.features.length-1,i+1)]))/(2*feature.length);
-  const score=shape+change;
+  const score=shape+change;heights.push(shape);
   if(score<deepest){deepest=score;settled=i;}
  }
  const derive=(name,order)=>{
@@ -1087,6 +1105,18 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
  };
  const descent=Array.from({length:settled+1},(_,i)=>i);
  derive('lie_down',descent);derive('rest_prone',[settled]);derive('rise_from_rest',[...descent].reverse());
+ // Strongest native change within the contiguous low-pose band.
+ // The symmetric path begins and ends at the exact prone source frame.
+ const threshold=Math.max(heights[settled],median(heights));let lo=settled,hi=settled;
+ while(lo>0&&heights[lo-1]<=threshold)lo--;
+ while(hi+1<heights.length&&heights[hi+1]<=threshold)hi++;
+ let endpoint=settled,difference=0;
+ for(let i=lo;i<=hi;i++){
+  const d=featureDistance(desc.features[settled],desc.features[i]);
+  if(d>difference){difference=d;endpoint=i;}
+ }
+ const outward=Array.from({length:Math.abs(endpoint-settled)+1},(_,i)=>settled+i*Math.sign(endpoint-settled));
+ derive('prone_stir',[...outward,...outward.slice(0,-1).reverse()]);
  for(const c of Object.values(motion.clips)){
   const f=c.features,n=f.length;
   c.loop=loopWindow(f);
@@ -1178,21 +1208,23 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
     let best=0;for(let i=1;i<count;i++)if(loads[i]<loads[best])best=i;
     sets[best].add(surface);loads[best]+=work.get(surface);
    }
+   const memory=priorMemory(history.get(file+'|'+viewport+'|'+theme),model.activity);
+   const identities=explorerIdentities(sets,model.activity),visitsFor=id=>memory.baseline.visits[id];
    const visited=new Map(homes.map(s=>[s,1])),social=new Set(hubCandidates);
    // Sequential sampling, rather than the exponential partition over
    // coverage permutations. Assignment is a coverage fallback, not a territory.
-   const order=(items,stream)=>{
+   const order=(items,stream,actor)=>{
     const remaining=new Set(items),route=[];
     while(remaining.size){
      const previous=route.at(-1);
-     const next=weightedChoice([...remaining],v=>interest(v,previous,model.activity)*(previous?Math.exp(-gapDuration(previous.entry,v.entry)/model.restTime):1),stream);
+     const next=weightedChoice([...remaining],v=>interest(v,previous,model.activity)*(previous?Math.exp(-gapDuration(previous.entry,v.entry)/model.restTime):1)/(1+exposure(visitsFor(actor),v)),stream);
      route.push(next);remaining.delete(next);
     }
     return route;
    };
    // Shared memory-conditioned exploration kernel; route duration is
    // bounded by the source-derived coverage horizon and actual transit cost.
-   const explore=(domain,start,stream,horizon)=>{
+   const explore=(domain,start,stream,horizon,actor)=>{
     const visits=new Map([[start,1]]),walk=[];let previous=start,elapsed=0;
     // Returning to a home is an ordinary competing action once the
     // resident has explored. A free explorer has no home attraction.
@@ -1201,7 +1233,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
      const options=domain.filter(s=>s!==previous);
      if(!options.length)break;
      if(resident&&walk.length)options.push(start);
-     const next=weightedChoice(options,s=>s===start&&resident?elapsed/(horizon+model.restTime):interest(s,previous,model.activity)*Math.exp(-gapDuration(previous.entry,s.entry)/model.restTime)/(1+(visits.get(s)||0)),stream);
+     const next=weightedChoice(options,s=>s===start&&resident?elapsed/(horizon+model.restTime):interest(s,previous,model.activity)*Math.exp(-gapDuration(previous.entry,s.entry)/model.restTime)/(1+(visits.get(s)||0)+exposure(visitsFor(actor),s)),stream);
      if(next===start&&resident)break;
      const cost=work.get(next)+gapDuration(previous.entry,next.entry)+model.socialDwell;
      if(walk.length&&elapsed+cost>horizon)break;
@@ -1212,13 +1244,13 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
    // Variable-length maximum-entropy exploration with an explicit stop
    // action. Each extra visit competes against the accumulated work of
    // the actor's exploration route; no fixed number of shared destinations.
-   const socialActions=model.graph.social.get('idle_belly');
+   const socialActions=model.graph.social.get('rest_prone');
    const interactionTime=model.socialDwell;
    const primaries=sets.map((set,id)=>{
     const stream=randomStream(seed+'|'+id);
-    return {id,set,stream,primary:order(set,stream)};
+    return {id,actor:identities[id],set,stream,primary:order(set,stream,identities[id])};
    });
-   const options=(walk,pool,workload,history)=>{
+   const options=(walk,pool,workload,history,actor)=>{
     const candidates=[];
     for(const candidate of pool){
      const costs=Array.from({length:walk.length+1},(_,i)=>{
@@ -1228,7 +1260,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
      if(!costs.length)continue;
      const min=Math.min(...costs),potential=Math.log1p(socialActions.length);
      const related=walk.reduce((sum,s)=>sum+affinity(s,candidate,model.activity),0)/Math.max(1,walk.length);
-     const weight=potential*Math.exp(candidate.activity.rank-.5+related-min/(interactionTime+model.restTime))/history.get(candidate);
+     const weight=potential*Math.exp(candidate.activity.rank-.5+related-min/(interactionTime+model.restTime))/(history.get(candidate)*(1+exposure(visitsFor(actor),candidate)));
      candidates.push({candidate,costs,min,weight});
     }
     return {candidates,stop:{weight:workload/(interactionTime+model.restTime)}};
@@ -1237,20 +1269,20 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
    // on at least one shared visit when positive opportunities exist.
    // Compute the exact first-event mass under the original stop policy.
    const prefix=new Map(visited),firstEvents=[];let survival=1;
-   for(const {id,set,primary} of primaries){
+   for(const {id,actor,set,primary} of primaries){
     const pool=[...prefix.keys()].filter(s=>social.has(s)&&!set.has(s));
-    const {candidates,stop}=options(primary,pool,loads[id],prefix);
+    const {candidates,stop}=options(primary,pool,loads[id],prefix,actor);
     const weight=candidates.reduce((sum,c)=>sum+c.weight,0),mass=weight/(weight+stop.weight);
     if(weight>0)firstEvents.push({id,weight:survival*mass});
     survival*=1-mass;
     for(const s of set)prefix.set(s,(prefix.get(s)||0)+1);
    }
    const first=weightedChoice(firstEvents,e=>e.weight,random)?.id;
-   const walks=primaries.map(({id,set,stream,primary})=>{
+   const walks=primaries.map(({id,actor,set,stream,primary})=>{
     const walk=[...primary],pool=new Set([...visited.keys()].filter(s=>social.has(s)&&!set.has(s)));
     let workload=loads[id],mustShare=id===first;
     while(pool.size&&(first===undefined||id>=first)){
-     const {candidates,stop}=options(walk,pool,workload,visited);
+     const {candidates,stop}=options(walk,pool,workload,visited,actor);
      const chosen=weightedChoice(mustShare?candidates:[...candidates,stop],c=>c.weight,stream);
      if(!chosen||chosen===stop)break;
      const {candidate,costs,min}=chosen;
@@ -1260,11 +1292,11 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
     }
     for(const surface of set)visited.set(surface,(visited.get(surface)||0)+1);
     if(walk.length){
-     const extra=explore(surfaces.filter(s=>!s.home),walk.at(-1),stream,model.restTime+workload/walk.length);
+     const extra=explore(surfaces.filter(s=>!s.home),walk.at(-1),stream,model.restTime+workload/walk.length,actor);
      const next=extra[0];
      if(next&&stream()<model.restTime/(model.restTime+work.get(next)))walk.push(next);
     }
-    return {id,primary,walk};
+    return {id,actor,primary,walk};
    });
    // Finalize shared destinations before compiling either participant.
    // Sample a compatible native action pair at each occupied meeting site.
@@ -1276,7 +1308,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
     hub.set(name,gestures.reduce((sum,g)=>sum+g.duration,model.gaitPeriod));
    }
    const slotCounts=new Map();
-   const routes=walks.map(({id,primary,walk})=>{
+   const routes=walks.map(({id,actor,primary,walk})=>{
     const meetings=new Map();
     for(const s of walk)if(hub.has(s.name)){
      const sites=meetingSites.get(s.name),count=slotCounts.get(s.name)||0;
@@ -1303,20 +1335,19 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
       if(route.duration<=total)yield {...route,offscreenSlack:true};
      }
     };
-    return {...preferred,alternative:preferred===base?undefined:base,repairs};
+    return {...preferred,identity:actor,alternative:preferred===base?undefined:base,repairs};
    });
    const horizon=Math.max(manifest.clips.idle_special.duration+model.restTime,...routes.map(r=>Math.max(r.duration,r.alternative?.duration??0)));
    const residents=homes.map(home=>{
     const stream=randomStream(seed+'|resident|'+home.role),{geometry:g,home:spawn,w}=home;
     const domain=surfaces.filter(s=>s!==home&&!s.home&&!s.entry.depth&&s.territory===home.territory);
-    const walk=home.role==='cosmos'?[]:explore(domain,home,stream,horizon);
+    const walk=home.role==='cosmos'?[]:explore(domain,home,stream,horizon,home.role);
     if(walk.length)return buildTimeline([home,...walk],gapDuration,manifest.clips,stream,hub,model,{startPhase:0,residentHome:home});
     const region={spawn,lo:Math.min(spawn.x,Math.max(g.halfWidth,2*g.radius)),hi:Math.max(spawn.x,Math.min(w-g.halfWidth,w-2*g.radius))};
     return buildTimeline([{...home,region}],gapDuration,manifest.clips,stream,hub,model,{startPhase:0,minDuration:horizon,residentHome:home});
    });
    routes.unshift(...residents);
-   const memory=priorMemory(history.get(file+'|'+viewport+'|'+theme),model.activity);
-   const scheduled=scheduleColony(routes,manifest.clips,manifest.unit,random,{...dynamics,memory,surfaceActivity:new Map(surfaces.map(s=>[s.name,s.activity.rank]))},surfaces,model.graph.social);
+   const scheduled=scheduleColony(routes,manifest.clips,manifest.unit,random,{...dynamics,memory,surfaceActivity:new Map(surfaces.map(s=>[s.name,s.activity.rank])),habitatKeys:new Map(surfaces.map(s=>[s.name,habitatKeys(s)]))},surfaces,model.graph.social);
    colony={...scheduled,names:surfaces.map(s=>s.name),demography,target,meetingSiteCount:meetingSites.size,gatheringCapacities:[...meetingSites.values()].map(s=>s.length),sharedDestinations:hub.size};
    colonyCache.set(planKey,colony);
    }
@@ -1343,7 +1374,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
     const used=actorClips(actors);
     jobs.push({name,input:hash(JSON.stringify([naiwaSignature,s.input,manifest.unit,motionHash,used.map(n=>[n,manifest.clips[n]]),actors,duration,textureLinks])),render:async()=>overlay(s.svg,s,actors,duration,manifest,atlas,theme,motion,programs,Object.keys(textureLinks).length?resolveWardrobe(textureLinks,await wardrobe()):{})});
    }
-   worlds.push({file,viewport,theme,eligible,graph,activeSurfaces:surfaces.length,surfaceTopology:surfaces.map(s=>({id:nodeId(s.entry),file:s.name,transport:s.entry.transport,source:s.entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme)?.name??null,label:s.entry.label??null,territory:s.territory,role:s.role,activity:s.activity,depth:s.entry.depth,dimensions:[s.w,s.h],size:s.size,displayBodyPixels:policy.readingPixels[viewport],ledge:s.ledge})),demography:{expected:demography.expected,residents:demography.resident,explorers:demography.explorers,probabilities:demography.probabilities},meetingSites:meetingSiteCount,gatheringCapacities,sharedDestinations,target,population:members.length,duration:precision(duration),socialScore:precision(socialSeconds),encounters,reactions,relationships:colony.relationships,memory:colony.memory,radius,distribution,members:members.map(a=>({id:a.id,identity:a.identity,anchored:a.startPhase!==undefined,role:a.role,home:a.home,duration:precision(duration),phase:precision(a.phase),start:a.start,perches:a.perches,speed:a.speed,rest:a.rest,route:a.plan.map(p=>p.name),portals:a.portals})),perches:members.reduce((n,v)=>n+v.perches,0),surfaces:all});
+   worlds.push({file,viewport,theme,eligible,graph,activeSurfaces:surfaces.length,surfaceTopology:surfaces.map(s=>({id:nodeId(s.entry),file:s.name,transport:s.entry.transport,source:s.entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme)?.name??null,label:s.entry.label??null,territory:s.territory,role:s.role,activity:s.activity,depth:s.entry.depth,dimensions:[s.w,s.h],size:s.size,displayBodyPixels:policy.readingPixels[viewport],ledge:s.ledge})),demography:{expected:demography.expected,residents:demography.resident,explorers:demography.explorers,probabilities:demography.probabilities},meetingSites:meetingSiteCount,gatheringCapacities,sharedDestinations,target,population:members.length,duration:precision(duration),socialScore:precision(socialSeconds),encounters,reactions,relationships:colony.relationships,idle:colony.idle,memory:colony.memory,radius,distribution,members:members.map(a=>({id:a.id,identity:a.identity,anchored:a.startPhase!==undefined,role:a.role,home:a.home,duration:precision(duration),phase:precision(a.phase),start:a.start,perches:a.perches,speed:a.speed,rest:a.rest,route:a.plan.map(p=>p.name),portals:a.portals})),perches:members.reduce((n,v)=>n+v.perches,0),surfaces:all});
 
   }
   let cursor=0;const parts=[];

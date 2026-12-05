@@ -8,7 +8,7 @@ export function radiusOf(clips,unit){
  return Math.max(...Object.values(clips).map(c=>Math.hypot(Math.max(Math.abs(c.x),Math.abs(c.x+c.w)),Math.max(Math.abs(c.y),Math.abs(c.y+c.h)))))/unit;
 }
 // One orientation authority shared by rendering and collision geometry.
-export const visualFacing=v=>v.clip==='crawl'||v.clip==='crawl_up'||v.clip==='rest_prone'||v.clip==='rise_from_rest'?v.from.face:v.clip==='crawl_down'||v.clip==='lie_down'?v.to.face:1;
+export const visualFacing=v=>v.clip==='crawl'||v.clip==='crawl_up'||v.clip==='rest_prone'||v.clip==='prone_stir'||v.clip==='rise_from_rest'?v.from.face:v.clip==='crawl_down'||v.clip==='lie_down'?v.to.face:1;
 function clipEnvelopes(clips,unit,socialGraph){
  const values=Object.values(clips),left=Math.min(...values.map(c=>c.x)),top=Math.min(...values.map(c=>c.y)),right=Math.max(...values.map(c=>c.x+c.w)),bottom=Math.max(...values.map(c=>c.y+c.h));
  const pad=Math.ceil(unit/10);
@@ -118,6 +118,7 @@ function contact(a,b,policy){
  return {d,weight:Math.max(0,Math.min(1,1-(d-limit)/(reach-limit))),exchange:policy.idle.has(a.clip)&&policy.idle.has(b.clip)};
 }
 const socialFactor=(name,policy)=>Math.exp((policy.surfaceActivity.get(name)??policy.activity.rank)-.5);
+const exchangeLengths=(a,b,policy)=>{const A=policy.minGesture.get(a.clip)??Infinity,B=policy.minGesture.get(b.clip)??Infinity;return [Math.min(A,B),A+B];};
 function compare(A,B,policy){
  let social=0,exchange=0,shared=0;const encounters=[];
  for(const [surface,as] of A){
@@ -136,7 +137,7 @@ function compare(A,B,policy){
       const c=contact(a,b,policy);
       if(c){
        social+=overlap*c.weight*factor;
-       if(c.exchange)exchange+=overlap*factor;
+       if(c.exchange)exchange+=exchangeLengths(a,b,policy).reduce((n,d)=>n+Math.max(0,overlap-d),0)*factor;
        if(overlap>=policy.contactTime)encounters.push({surface,lo:from,hi:to,a,b,d:c.d});
       }
      }
@@ -211,7 +212,10 @@ function feasiblePhaseCells(route,members,total,radius,policy,indices,repulsion)
      const c=contact(a,b,policy);
      if(c){
       weight+=factor*c.weight/policy.gestureDuration;
-      if(c.exchange)weight+=factor/policy.gestureDuration;
+      if(c.exchange)for(const length of exchangeLengths(a,b,policy)){
+       const d=length/2,A=[a.visible[0]+d,a.visible[1]-d],B=[b.visible[0]+d,b.visible[1]-d];
+       if(A[1]>A[0]&&B[1]>B[0]){for(const x of A)for(const y of B)events.push(mod(x-y,total));overlap(A,B,factor/policy.gestureDuration);}
+      }
      }
      overlap(a.visible,b.visible,weight);
     }
@@ -310,7 +314,7 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
  const idle=new Set(socialGraph.keys());
  const gestures=[...socialGraph.values()].flat(),gestureDuration=Math.min(...gestures.map(g=>g.duration));
  const reach=Math.max(...gestures.flatMap(g=>g.sequence.map(v=>clips[typeof v==='string'?v:v.clip].w)));
- policy={...policy,unit,envelopes:clipEnvelopes(clips,unit,socialGraph),idle,socialReach:reach/unit,contactTime:1/Math.max(...Object.values(clips).map(c=>c.fps)),gestureDuration};
+ policy={...policy,unit,envelopes:clipEnvelopes(clips,unit,socialGraph),minGesture:new Map([...socialGraph].map(([name,groups])=>[name,Math.min(...groups.map(g=>g.duration))])),idle,socialReach:reach/unit,contactTime:1/Math.max(...Object.values(clips).map(c=>c.fps)),gestureDuration};
  for(const r of routes)closeRoute(r,total,clips,policy);
  const members=[];let socialSeconds=0;
  const indices=new Map(surfaces.map((s,i)=>[s.name,i]));
@@ -318,9 +322,8 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
  // cost accumulates once per pair: triple occupancy incurs three pair costs.
  const repulsion=Math.log1p(surfaces.length);
 
- let explorer=0;
  for(const preferred of routes){
-  const identity=preferred.role??'explorer:'+explorer++;
+  const identity=preferred.role??preferred.identity;
   // Social utility is continuous: genuine available encounters compete
   // with dispersion rather than being enabled by a fixed Bernoulli gate.
   // An optional visit may compete for an occupied habitat. Search its
@@ -426,8 +429,9 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
  const memory=policy.memory,active=new Set(members.map(m=>m.identity));
  const baseline=memory.baseline;
  const copy=(rows,predicate)=>Object.fromEntries(Object.entries(rows).filter(([id])=>predicate(id)).map(([id,values])=>[id,{...values}]));
- const next={individual:copy(baseline.individual,id=>active.has(id)),pairs:copy(baseline.pairs,id=>id.split('|').every(x=>active.has(x)))};
+ const next={individual:copy(baseline.individual,id=>active.has(id)),pairs:copy(baseline.pairs,id=>id.split('|').every(x=>active.has(x))),visits:copy(baseline.visits,id=>active.has(id))};
  const pairIdentity=(a,b)=>[a.identity,b.identity].sort().join('|');
+ for(const member of members){const seen=new Set(member.plan.filter(s=>s.segments.length).flatMap(s=>policy.habitatKeys.get(s.name)));const visits=next.visits[member.identity]??={};for(const key of seen)visits[key]=(visits[key]||0)+1;}
  const record=(rows,id,key)=>{const values=rows[id]??={};values[key]=(values[key]||0)+1;};
  const relation=(a,b)=>Math.min(a.id,b.id)+'|'+Math.max(a.id,b.id);
  const remember=(store,id,key)=>{
@@ -468,7 +472,7 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
   }
   if(joint){
    const {a,b,lo,hi}=joint,span=hi-lo;
-   const ga=select(a,e.B,span-gestureDuration),gb=ga&&select(b,e.A,span-ga.duration,ga);
+   const ga=select(a,e.B,span-(policy.minGesture.get(b.v.clip)??Infinity)),gb=ga&&select(b,e.A,span-ga.duration,ga);
    if(ga&&gb){
     const first=prepare(a,lo,ga),second=prepare(b,lo+ga.duration,gb);
     if(first&&second){apply(first,e.B,'initiate');apply(second,e.A,'respond');continue;}
@@ -480,46 +484,42 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
    if(plan){apply(plan,source,'acknowledge');break;}
   }
  }
- // Consume the remaining alignment time with native closed action cycles.
- // A prone reservation already contains the swept union of these gestures,
- // so replacing its interior cannot enlarge any collision reservation.
- const recovery=socialGraph.get('rest_prone');
- const shortest=Math.min(...recovery.map(g=>g.duration));
- for(const member of members){
-  const exposure=new Map();
-  for(const surface of member.plan){
+ // Convert long remaining stationary windows into complete native motion
+ // cycles. Reserve one native frame at the home seam and never alter turns.
+ let idleBefore=0,idleAfter=0,filled=0,proneBefore=0,proneAfter=0;
+ for(const member of members)for(const surface of member.plan){
+  const out=[],use=new Map(),sources=new Set(surface.segments.map(v=>clips[v.clip].source??v.clip));
+  for(const v of surface.segments){
+   if(!idle.has(v.clip)||v.from.x!==v.to.x||v.from.y!==v.to.y||v.from.angle!==v.to.angle||v.from.face!==v.to.face||v.from.angle!==0){out.push(v);continue;}
+   idleBefore+=v.duration;if(v.clip==='rest_prone')proneBefore+=v.duration;
+   const available=(socialGraph.get(v.clip)??[]).filter(g=>g.sequence.every(item=>{const name=typeof item==='string'?item:item.clip;return clips[name].unique>1&&sources.has(clips[name].source??name);}));
+   const edge=member.home===surface.name?clips[v.clip].duration:0;
    const rank=policy.surfaceActivity.get(surface.name)??policy.activity.rank;
-   const dwell=policy.restTime/Math.exp(rank-.5);
-   const next=[];
-   for(const v of surface.segments){
-    if(v.clip!=='rest_prone'||v.duration<dwell+shortest){next.push(v);continue;}
-    let at=v.at,remaining=v.duration;
-    const hold=duration=>{
-     if(duration>EPS){next.push({...v,at,duration});at+=duration;remaining-=duration;}
-    };
-    while(remaining>=dwell+shortest){
-     hold(dwell);
-     let best=-Infinity,chosen;
-     for(const g of recovery){
-      if(g.duration>remaining+EPS)continue;
-      const key=JSON.stringify(g.sequence),used=exposure.get(key)||0;
-      const weight=g.activity*Math.exp((rank-.5)*g.activity/policy.activityScale)/(1+used);
-      const score=Math.log(weight)-Math.log(-Math.log(Math.max(Number.EPSILON,random())));
-      if(score>best){best=score;chosen=g;}
-     }
-     if(!chosen)break;
-     const key=JSON.stringify(chosen.sequence);exposure.set(key,(exposure.get(key)||0)+1);
-     for(const item of chosen.sequence){
-      const clip=typeof item==='string'?item:item.clip,duration=clips[clip].duration;
-      next.push({...v,clip,at,duration,loop:false,reverse:typeof item==='object'&&item.reverse});
-      at+=duration;remaining-=duration;
-     }
+   const lead=Math.min(v.duration,Math.max(v.at<EPS?edge:0,v.clip==='rest_prone'?policy.restTime*Math.exp(.5-rank):0));
+   const tail=v.at+v.duration>=total-EPS?Math.min(edge,v.duration-lead):0;
+   let at=v.at;
+   const end=v.at+v.duration-tail;
+   const hold=d=>{if(d>EPS){out.push({...v,at,duration:d});idleAfter+=d;if(v.clip==='rest_prone')proneAfter+=d;at+=d;}};
+   hold(lead);
+   while(end-at>EPS){
+    let selected=null,score=-Infinity;
+    for(const g of available){
+     if(g.duration>end-at+EPS)continue;
+     const k=JSON.stringify(g.sequence),weight=g.duration/(1+(use.get(k)||0))*Math.exp((2*(policy.surfaceActivity.get(surface.name)??policy.activity.rank)-1)*g.activity/policy.activityScale);
+     const sample=Math.log(weight)-Math.log(-Math.log(Math.max(Number.EPSILON,random())));
+     if(sample>score){score=sample;selected=g;}
     }
-    hold(remaining);
+    if(!selected)break;
+    for(const item of selected.sequence){
+     const clip=typeof item==='string'?item:item.clip,duration=clips[clip].duration;
+     out.push({...v,clip,at,duration,loop:false,reverse:typeof item==='object'&&item.reverse});at+=duration;filled+=duration;
+    }
+    const key=JSON.stringify(selected.sequence);use.set(key,(use.get(key)||0)+1);
    }
-   surface.segments=next;
+   hold(v.at+v.duration-at);
   }
-  member.reservations=reservations(member,member.phase,total,radius,policy);
+  surface.segments=out;
  }
- return {duration:total,members,socialSeconds,radius,encounters,reactions,memory:{...memory,next},distribution:occupancy(members,total),relationships:[...relations].map(([pair,use])=>({actors:pair.split('|').map(Number),gestures:use.size,interactions:[...use.values()].reduce((a,b)=>a+b,0)}))};
+ for(const member of members)member.reservations=reservations(member,member.phase,total,radius,policy);
+ return {duration:total,members,socialSeconds,radius,encounters,reactions,idle:{before:idleBefore,after:idleAfter,filled,proneBefore,proneAfter},memory:{...memory,next},distribution:occupancy(members,total),relationships:[...relations].map(([pair,use])=>({actors:pair.split('|').map(Number),gestures:use.size,interactions:[...use.values()].reduce((a,b)=>a+b,0)}))};
 }
