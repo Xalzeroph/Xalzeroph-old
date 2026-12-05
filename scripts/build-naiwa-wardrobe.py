@@ -273,6 +273,14 @@ def grad(im):
     im=np.asarray(im,dtype=np.float32)
     return cv2.Sobel(im,cv2.CV_32F,1,0,ksize=3,scale=.125),cv2.Sobel(im,cv2.CV_32F,0,1,ksize=3,scale=.125)
 
+def srgb_to_linear(x):
+    x=np.asarray(x,dtype=np.float32)
+    return np.where(x<=.04045,x/12.92,((x+.055)/1.055)**2.4)
+
+def linear_to_srgb(x):
+    x=np.clip(x,0,1)
+    return np.where(x<=.0031308,12.92*x,1.055*x**(1/2.4)-.055)
+
 def over(rgb,alpha,color,coverage):
     a=coverage+alpha*(1-coverage)
     rgb=(color*coverage[...,None]+rgb*(alpha*(1-coverage))[...,None])/np.maximum(a[...,None],1e-7)
@@ -309,9 +317,11 @@ def dress(im,role,pose,palette,density):
     # The source illumination supplies the local light direction.
     direction=np.array([float(lightX[core].mean()),float(lightY[core].mean())]) if core.any() else np.zeros(2)
     direction/=max(float(np.linalg.norm(direction)),1e-6)
-    rgb=native.copy();outalpha=alpha.copy()
+    rgb=srgb_to_linear(native);outalpha=alpha.copy()
     spec=style['roles'][role]
-    base=mix(spec['base'],palette,.5) if palette else spec['base']
+    # The color concentration comes from the actual grouped language
+    # distribution. The authored identity is a single prior observation.
+    base=255*linear_to_srgb(mix(srgb_to_linear(np.asarray(spec['base'])/255),srgb_to_linear(np.asarray(palette[:3])/255),palette[3]/(1+palette[3]))) if palette else spec['base']
     for layer in spec['layers']:
         m=style['materials'][layer['material']]
         visibility=1-layer['front']*(1-pose['front'])
@@ -349,8 +359,8 @@ def dress(im,role,pose,palette,density):
         # fabric. The garment is composited as a volume, not as a skin decal.
         cast=cv2.GaussianBlur(coverage,(0,0),max(.6,thickness*.8))*(1-coverage)
         rgb*=1-(cast*.22)[...,None]
-        rgb,outalpha=over(rgb,outalpha,cloth,coverage)
-    out=Image.fromarray(np.rint(np.clip(np.dstack((rgb,outalpha)),0,1)*255).astype(np.uint8),'RGBA')
+        rgb,outalpha=over(rgb,outalpha,srgb_to_linear(cloth),coverage)
+    out=Image.fromarray(np.rint(np.clip(np.dstack((linear_to_srgb(rgb),outalpha)),0,1)*255).astype(np.uint8),'RGBA')
     crownSpec=spec.get('crown')
     if not crownSpec:return out
     hx,hy=(pose['crown']+.5)*density-.5
@@ -358,24 +368,33 @@ def dress(im,role,pose,palette,density):
     r=pose['radius']*density
     mat=style['materials'][crownSpec['material']]
     # Free tips bend smoothly under head motion while their bases stay fixed.
+    # Supersample the vector accessory, then integrate onto the delivered
+    # raster grid. Its physical contact coordinates do not change.
+    supersample=2
     def xy(p):
         u,v=p
         u-=pose['sway']*mat['flex']*max(0.,-v)**2*.32
-        return round(hx+r*(bx*u+ax*v)),round(hy+r*(by*u+ay*v))
-    layer=Image.new('RGBA',im.size);d=ImageDraw.Draw(layer)
+        return round((hx+r*(bx*u+ax*v))*supersample),round((hy+r*(by*u+ay*v))*supersample)
+    layer=Image.new('RGBA',(im.width*supersample,im.height*supersample));d=ImageDraw.Draw(layer)
     for part in crownSpec['paths']:
         pts=[xy(p) for p in part['points']]
         c=tuple(part['color'])+(255,)
         if part['type']=='line':
-            d.line(pts,fill=c,width=max(1,round(part['width']*r)),joint='curve')
+            d.line(pts,fill=c,width=max(1,round(part['width']*r*supersample)),joint='curve')
         else:d.polygon(pts,fill=c)
-    pixels=np.asarray(layer,dtype=np.float32)/255
+    pixels=np.asarray(layer.resize(im.size,Image.Resampling.LANCZOS),dtype=np.float32)/255
     mask=pixels[...,3]
     depth=cv2.distanceTransform((mask>.1).astype(np.uint8),cv2.DIST_L2,5)
     dx,dy=grad(depth)
     bevel=np.clip(1-.26*(dx*direction[0]+dy*direction[1]),.65,1.25)
     pixels[...,:3]=np.clip(pixels[...,:3]*bevel[...,None]+(.13*mat['sheen']*np.exp(-depth/max(.5,density*.5)))[...,None],0,1)
-    return Image.alpha_composite(out,Image.fromarray(np.rint(pixels*255).astype(np.uint8),'RGBA'))
+    # A head-local ornament shades the original skin at its contact, then
+    # uses the same linear-light alpha composition as every textile layer.
+    body=np.asarray(out,dtype=np.float32)/255
+    cast=cv2.GaussianBlur(mask,(0,0),max(.6,mat['thickness']*r))*(1-mask)
+    bodyrgb=srgb_to_linear(body[...,:3])*(1-cast*(1-mat['roughness']))[...,None]
+    composed,a=over(bodyrgb,body[...,3],srgb_to_linear(pixels[...,:3]),mask)
+    return Image.fromarray(np.rint(np.clip(np.dstack((linear_to_srgb(composed),a)),0,1)*255).astype(np.uint8),'RGBA')
 
 # A single registered frame per source, pose and character, regardless of
 # language, theme, viewport, or aliases of the same source sequence.
