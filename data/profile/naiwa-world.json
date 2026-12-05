@@ -16,9 +16,22 @@
     "bodySpeed": 1.4054054054054053,
     "turnTime": 0.19270833333333334,
     "restTime": 2.5208333333333335,
-    "gaitPeriod": 0.7708333333333334
+    "gaitPeriod": 0.7708333333333334,
+    "activity": {
+      "date": "2026-12-04",
+      "count": 173,
+      "rank": 0.9931318681318682,
+      "samples": 364
+    },
+    "activityScale": 9.717751804755517
   },
   "model": {
+    "activity": {
+      "date": "2026-12-04",
+      "count": 173,
+      "rank": 0.9931318681318682,
+      "samples": 364
+    },
     "speedBasis": "body-envelope-per-inferred-gait-cycle",
     "restSamples": [
       2.4791666666666665,
@@ -2163,6 +2176,21 @@
         ]
       },
       "meetingSites": 13,
+      "gatheringCapacities": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        4,
+        2,
+        4,
+        2,
+        4,
+        2,
+        2
+      ],
       "sharedDestinations": 2,
       "target": 11,
       "population": 11,
@@ -2364,11 +2392,11 @@
           "source": 9,
           "surface": "surface-30d6d23c6f8b8b3c7750-desktop-dark.svg",
           "at": 3.979166666666667,
-          "clip": "laugh",
+          "clip": "idle_special",
           "sequence": [
-            "laugh"
+            "idle_special"
           ],
-          "duration": 7.625,
+          "duration": 2.1666666666666665,
           "kind": "respond"
         },
         {
@@ -6626,9 +6654,9 @@
               }
             },
             {
-              "clip": "laugh",
+              "clip": "idle_special",
               "at": 36.58092446,
-              "duration": 7.625,
+              "duration": 2.16666667,
               "from": {
                 "x": 53,
                 "y": 66,
@@ -6644,8 +6672,8 @@
             },
             {
               "clip": "idle_belly",
-              "at": 44.20592446,
-              "duration": 9.8352062,
+              "at": 38.74759113,
+              "duration": 15.29353953,
               "from": {
                 "x": 53,
                 "y": 66,
@@ -14093,6 +14121,21 @@
         ]
       },
       "meetingSites": 13,
+      "gatheringCapacities": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        4,
+        2,
+        4,
+        2,
+        4,
+        2,
+        2
+      ],
       "sharedDestinations": 2,
       "target": 11,
       "population": 11,
@@ -14294,11 +14337,11 @@
           "source": 9,
           "surface": "surface-30d6d23c6f8b8b3c7750-desktop-light.svg",
           "at": 3.979166666666667,
-          "clip": "laugh",
+          "clip": "idle_special",
           "sequence": [
-            "laugh"
+            "idle_special"
           ],
-          "duration": 7.625,
+          "duration": 2.1666666666666665,
           "kind": "respond"
         },
         {
@@ -18556,9 +18599,9 @@
               }
             },
             {
-              "clip": "laugh",
+              "clip": "idle_special",
               "at": 36.58092446,
-              "duration": 7.625,
+              "duration": 2.16666667,
               "from": {
                 "x": 53,
                 "y": 66,
@@ -18574,8 +18617,8 @@
             },
             {
               "clip": "idle_belly",
-              "at": 44.20592446,
-              "duration": 9.8352062,
+              "at": 38.74759113,
+              "duration": 15.29353953,
               "from": {
                 "x": 53,
                 "y": 66,
@@ -26023,6 +26066,15 @@
         ]
       },
       "meetingSites": 7,
+      "gatheringCapacities": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
       "sharedDestinations": 1,
       "target": 11,
       "population": 11,
@@ -35673,6 +35725,15 @@
         ]
       },
       "meetingSites": 7,
+      "gatheringCapacities": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
       "sharedDestinations": 1,
       "target": 11,
       "population": 11,
@@ -45324,6 +45385,22 @@
         ]
       },
       "meetingSites": 14,
+      "gatheringCapacities": [
+        4,
+        2,
+        2,
+        2,
+        2,
+        2,
+        6,
+        2,
+        2,
+        4,
+        2,
+        4,
+        4,
+        2
+      ],
       "sharedDestinations": 4,
       "target": 12,
       "population": 12,
@@ -58552,6 +58629,22 @@
         ]
       },
       "meetingSites": 14,
+      "gatheringCapacities": [
+        4,
+        2,
+        2,
+        2,
+        2,
+        2,
+        6,
+        2,
+        2,
+        4,
+        2,
+        4,
+        4,
+        2
+      ],
       "sharedDestinations": 4,
       "target": 12,
       "population": 12,
@@ -71780,6 +71873,17 @@
         ]
       },
       "meetingSites": 9,
+      "gatheringCapacities": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
       "sharedDestinations": 2,
       "target": 11,
       "population": 11,
@@ -71918,51 +72022,18 @@
           "source": 2,
           "surface": "chapter-zh-contributions-mobile-dark.svg",
           "at": 95.38567528845556,
-          "clip": "squat_down",
+          "clip": "idle_special",
           "sequence": [
-            "squat_down",
-            "squat",
-            "squat_up"
+            "idle_special"
           ],
-          "duration": 5.5,
+          "duration": 2.1666666666666665,
           "kind": "initiate"
         },
         {
           "actor": 2,
           "source": 3,
           "surface": "chapter-zh-contributions-mobile-dark.svg",
-          "at": 100.88567528845556,
-          "clip": "idle_transition",
-          "sequence": [
-            {
-              "clip": "idle_transition",
-              "reverse": true
-            },
-            "idle_relax",
-            "idle_transition"
-          ],
-          "duration": 5.0625,
-          "kind": "respond"
-        },
-        {
-          "actor": 10,
-          "source": 8,
-          "surface": "surface-790054cc45f1bc9934c1-mobile-dark.svg",
-          "at": 58.01242003811646,
-          "clip": "squat_down",
-          "sequence": [
-            "squat_down",
-            "squat",
-            "squat_up"
-          ],
-          "duration": 5.5,
-          "kind": "initiate"
-        },
-        {
-          "actor": 8,
-          "source": 10,
-          "surface": "surface-790054cc45f1bc9934c1-mobile-dark.svg",
-          "at": 63.51242003811646,
+          "at": 97.55234195512223,
           "clip": "squat_down",
           "sequence": [
             "squat_down",
@@ -71975,7 +72046,7 @@
           "actor": 10,
           "source": 8,
           "surface": "surface-790054cc45f1bc9934c1-mobile-dark.svg",
-          "at": 49.23724008748256,
+          "at": 58.01242003811646,
           "clip": "idle_special",
           "sequence": [
             "idle_special"
@@ -71987,7 +72058,35 @@
           "actor": 8,
           "source": 10,
           "surface": "surface-790054cc45f1bc9934c1-mobile-dark.svg",
-          "at": 51.403906754149226,
+          "at": 60.179086704783124,
+          "clip": "idle_special",
+          "sequence": [
+            "idle_special"
+          ],
+          "duration": 2.1666666666666665,
+          "kind": "respond"
+        },
+        {
+          "actor": 10,
+          "source": 8,
+          "surface": "surface-790054cc45f1bc9934c1-mobile-dark.svg",
+          "at": 49.23724008748256,
+          "clip": "idle_transition",
+          "sequence": [
+            {
+              "clip": "idle_transition",
+              "reverse": true
+            },
+            "idle_transition"
+          ],
+          "duration": 5.041666666666667,
+          "kind": "initiate"
+        },
+        {
+          "actor": 8,
+          "source": 10,
+          "surface": "surface-790054cc45f1bc9934c1-mobile-dark.svg",
+          "at": 54.278906754149226,
           "clip": "idle_special",
           "sequence": [
             "idle_special"
@@ -72000,11 +72099,16 @@
           "source": 3,
           "surface": "chapter-zh-contributions-mobile-dark.svg",
           "at": 34.50308300916211,
-          "clip": "idle_special",
+          "clip": "idle_transition",
           "sequence": [
-            "idle_special"
+            {
+              "clip": "idle_transition",
+              "reverse": true
+            },
+            "idle_relax",
+            "idle_transition"
           ],
-          "duration": 2.1666666666666665,
+          "duration": 5.0625,
           "kind": "acknowledge"
         },
         {
@@ -72012,11 +72116,13 @@
           "source": 10,
           "surface": "surface-790054cc45f1bc9934c1-mobile-dark.svg",
           "at": 67.49621899460197,
-          "clip": "laugh",
+          "clip": "squat_down",
           "sequence": [
-            "laugh"
+            "squat_down",
+            "squat",
+            "squat_up"
           ],
-          "duration": 7.625,
+          "duration": 5.5,
           "kind": "acknowledge"
         },
         {
@@ -76972,7 +77078,7 @@
             {
               "clip": "idle_belly",
               "at": 14.88377402,
-              "duration": 5.79166667,
+              "duration": 2.45833333,
               "from": {
                 "x": 403.625,
                 "y": 164.5,
@@ -76987,9 +77093,9 @@
               }
             },
             {
-              "clip": "idle_transition",
-              "at": 20.67544068,
-              "duration": 2.52083333,
+              "clip": "squat_down",
+              "at": 17.34210735,
+              "duration": 2,
               "from": {
                 "x": 403.625,
                 "y": 164.5,
@@ -77004,26 +77110,9 @@
               }
             },
             {
-              "clip": "idle_relax",
-              "at": 23.19627402,
-              "duration": 0.02083333,
-              "from": {
-                "x": 403.625,
-                "y": 164.5,
-                "angle": 0,
-                "face": 1
-              },
-              "to": {
-                "x": 403.625,
-                "y": 164.5,
-                "angle": 0,
-                "face": 1
-              }
-            },
-            {
-              "clip": "idle_transition",
-              "at": 23.21710735,
-              "duration": 2.52083333,
+              "clip": "squat_up",
+              "at": 19.34210735,
+              "duration": 1.97916667,
               "from": {
                 "x": 403.625,
                 "y": 164.5,
@@ -77039,8 +77128,8 @@
             },
             {
               "clip": "idle_belly",
-              "at": 25.73794068,
-              "duration": 7.96374707,
+              "at": 21.32127402,
+              "duration": 12.38041374,
               "from": {
                 "x": 403.625,
                 "y": 164.5,
@@ -77106,9 +77195,43 @@
               }
             },
             {
-              "clip": "idle_special",
+              "clip": "idle_transition",
               "at": 60.57977076,
-              "duration": 2.16666667,
+              "duration": 2.52083333,
+              "from": {
+                "x": 403.625,
+                "y": 164.5,
+                "angle": 0,
+                "face": 1
+              },
+              "to": {
+                "x": 403.625,
+                "y": 164.5,
+                "angle": 0,
+                "face": 1
+              }
+            },
+            {
+              "clip": "idle_relax",
+              "at": 63.1006041,
+              "duration": 0.02083333,
+              "from": {
+                "x": 403.625,
+                "y": 164.5,
+                "angle": 0,
+                "face": 1
+              },
+              "to": {
+                "x": 403.625,
+                "y": 164.5,
+                "angle": 0,
+                "face": 1
+              }
+            },
+            {
+              "clip": "idle_transition",
+              "at": 63.12143743,
+              "duration": 2.52083333,
               "from": {
                 "x": 403.625,
                 "y": 164.5,
@@ -77124,8 +77247,8 @@
             },
             {
               "clip": "idle_belly",
-              "at": 62.74643743,
-              "duration": 8.47803676,
+              "at": 65.64227076,
+              "duration": 5.58220343,
               "from": {
                 "x": 403.625,
                 "y": 164.5,
@@ -77509,43 +77632,9 @@
               }
             },
             {
-              "clip": "squat_down",
+              "clip": "idle_special",
               "at": 43.17909665,
-              "duration": 2,
-              "from": {
-                "x": 576.875,
-                "y": 164.5,
-                "angle": 0,
-                "face": -1
-              },
-              "to": {
-                "x": 576.875,
-                "y": 164.5,
-                "angle": 0,
-                "face": -1
-              }
-            },
-            {
-              "clip": "squat",
-              "at": 45.17909665,
-              "duration": 1.52083333,
-              "from": {
-                "x": 576.875,
-                "y": 164.5,
-                "angle": 0,
-                "face": -1
-              },
-              "to": {
-                "x": 576.875,
-                "y": 164.5,
-                "angle": 0,
-                "face": -1
-              }
-            },
-            {
-              "clip": "squat_up",
-              "at": 46.69992998,
-              "duration": 1.97916667,
+              "duration": 2.16666667,
               "from": {
                 "x": 576.875,
                 "y": 164.5,
@@ -77561,8 +77650,8 @@
             },
             {
               "clip": "idle_belly",
-              "at": 48.67909665,
-              "duration": 5.40124707,
+              "at": 45.34576332,
+              "duration": 8.7345804,
               "from": {
                 "x": 576.875,
                 "y": 164.5,
@@ -78562,7 +78651,7 @@
             {
               "clip": "idle_belly",
               "at": 61.75628957,
-              "duration": 2.45833333,
+              "duration": 5.33333333,
               "from": {
                 "x": 49,
                 "y": 61,
@@ -78578,7 +78667,7 @@
             },
             {
               "clip": "idle_special",
-              "at": 64.2146229,
+              "at": 67.0896229,
               "duration": 2.16666667,
               "from": {
                 "x": 49,
@@ -78595,8 +78684,8 @@
             },
             {
               "clip": "idle_belly",
-              "at": 66.38128957,
-              "duration": 4.44184662,
+              "at": 69.25628957,
+              "duration": 1.56684662,
               "from": {
                 "x": 49,
                 "y": 61,
@@ -78613,7 +78702,41 @@
             {
               "clip": "idle_belly",
               "at": 70.82313618,
-              "duration": 5.5,
+              "duration": 2.16666667,
+              "from": {
+                "x": 49,
+                "y": 61,
+                "angle": 0,
+                "face": 1
+              },
+              "to": {
+                "x": 49,
+                "y": 61,
+                "angle": 0,
+                "face": 1
+              }
+            },
+            {
+              "clip": "idle_special",
+              "at": 72.98980285,
+              "duration": 2.16666667,
+              "from": {
+                "x": 49,
+                "y": 61,
+                "angle": 0,
+                "face": 1
+              },
+              "to": {
+                "x": 49,
+                "y": 61,
+                "angle": 0,
+                "face": 1
+              }
+            },
+            {
+              "clip": "idle_belly",
+              "at": 75.15646952,
+              "duration": 5.15046562,
               "from": {
                 "x": 49,
                 "y": 61,
@@ -78629,7 +78752,7 @@
             },
             {
               "clip": "squat_down",
-              "at": 76.32313618,
+              "at": 80.30693514,
               "duration": 2,
               "from": {
                 "x": 49,
@@ -78645,8 +78768,25 @@
               }
             },
             {
+              "clip": "squat",
+              "at": 82.30693514,
+              "duration": 1.52083333,
+              "from": {
+                "x": 49,
+                "y": 61,
+                "angle": 0,
+                "face": 1
+              },
+              "to": {
+                "x": 49,
+                "y": 61,
+                "angle": 0,
+                "face": 1
+              }
+            },
+            {
               "clip": "squat_up",
-              "at": 78.32313618,
+              "at": 83.82776847,
               "duration": 1.97916667,
               "from": {
                 "x": 49,
@@ -78663,42 +78803,8 @@
             },
             {
               "clip": "idle_belly",
-              "at": 80.30230285,
-              "duration": 0.00463229,
-              "from": {
-                "x": 49,
-                "y": 61,
-                "angle": 0,
-                "face": 1
-              },
-              "to": {
-                "x": 49,
-                "y": 61,
-                "angle": 0,
-                "face": 1
-              }
-            },
-            {
-              "clip": "laugh",
-              "at": 80.30693514,
-              "duration": 7.625,
-              "from": {
-                "x": 49,
-                "y": 61,
-                "angle": 0,
-                "face": 1
-              },
-              "to": {
-                "x": 49,
-                "y": 61,
-                "angle": 0,
-                "face": 1
-              }
-            },
-            {
-              "clip": "idle_belly",
-              "at": 87.93193514,
-              "duration": 2.67158147,
+              "at": 85.80693514,
+              "duration": 4.79658147,
               "from": {
                 "x": 49,
                 "y": 61,
@@ -79014,8 +79120,59 @@
               }
             },
             {
-              "clip": "idle_special",
+              "clip": "idle_transition",
               "at": 41.46825257,
+              "duration": 2.52083333,
+              "from": {
+                "x": 147,
+                "y": 61,
+                "angle": 0,
+                "face": -1
+              },
+              "to": {
+                "x": 147,
+                "y": 61,
+                "angle": 0,
+                "face": -1
+              }
+            },
+            {
+              "clip": "idle_transition",
+              "at": 43.9890859,
+              "duration": 2.52083333,
+              "from": {
+                "x": 147,
+                "y": 61,
+                "angle": 0,
+                "face": -1
+              },
+              "to": {
+                "x": 147,
+                "y": 61,
+                "angle": 0,
+                "face": -1
+              }
+            },
+            {
+              "clip": "idle_belly",
+              "at": 46.50991923,
+              "duration": 3.73351328,
+              "from": {
+                "x": 147,
+                "y": 61,
+                "angle": 0,
+                "face": -1
+              },
+              "to": {
+                "x": 147,
+                "y": 61,
+                "angle": 0,
+                "face": -1
+              }
+            },
+            {
+              "clip": "idle_special",
+              "at": 50.24343252,
               "duration": 2.16666667,
               "from": {
                 "x": 147,
@@ -79032,76 +79189,8 @@
             },
             {
               "clip": "idle_belly",
-              "at": 43.63491923,
-              "duration": 6.60851328,
-              "from": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              },
-              "to": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              }
-            },
-            {
-              "clip": "squat_down",
-              "at": 50.24343252,
-              "duration": 2,
-              "from": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              },
-              "to": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              }
-            },
-            {
-              "clip": "squat",
-              "at": 52.24343252,
-              "duration": 1.52083333,
-              "from": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              },
-              "to": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              }
-            },
-            {
-              "clip": "squat_up",
-              "at": 53.76426585,
-              "duration": 1.97916667,
-              "from": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              },
-              "to": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              }
-            },
-            {
-              "clip": "idle_belly",
-              "at": 55.74343252,
-              "duration": 3.98379896,
+              "at": 52.41009918,
+              "duration": 7.31713229,
               "from": {
                 "x": 147,
                 "y": 61,
@@ -82853,6 +82942,17 @@
         ]
       },
       "meetingSites": 9,
+      "gatheringCapacities": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
       "sharedDestinations": 2,
       "target": 11,
       "population": 11,
@@ -82991,51 +83091,18 @@
           "source": 2,
           "surface": "chapter-zh-contributions-mobile-light.svg",
           "at": 95.38567528845556,
-          "clip": "squat_down",
+          "clip": "idle_special",
           "sequence": [
-            "squat_down",
-            "squat",
-            "squat_up"
+            "idle_special"
           ],
-          "duration": 5.5,
+          "duration": 2.1666666666666665,
           "kind": "initiate"
         },
         {
           "actor": 2,
           "source": 3,
           "surface": "chapter-zh-contributions-mobile-light.svg",
-          "at": 100.88567528845556,
-          "clip": "idle_transition",
-          "sequence": [
-            {
-              "clip": "idle_transition",
-              "reverse": true
-            },
-            "idle_relax",
-            "idle_transition"
-          ],
-          "duration": 5.0625,
-          "kind": "respond"
-        },
-        {
-          "actor": 10,
-          "source": 8,
-          "surface": "surface-790054cc45f1bc9934c1-mobile-light.svg",
-          "at": 58.01242003811646,
-          "clip": "squat_down",
-          "sequence": [
-            "squat_down",
-            "squat",
-            "squat_up"
-          ],
-          "duration": 5.5,
-          "kind": "initiate"
-        },
-        {
-          "actor": 8,
-          "source": 10,
-          "surface": "surface-790054cc45f1bc9934c1-mobile-light.svg",
-          "at": 63.51242003811646,
+          "at": 97.55234195512223,
           "clip": "squat_down",
           "sequence": [
             "squat_down",
@@ -83048,7 +83115,7 @@
           "actor": 10,
           "source": 8,
           "surface": "surface-790054cc45f1bc9934c1-mobile-light.svg",
-          "at": 49.23724008748256,
+          "at": 58.01242003811646,
           "clip": "idle_special",
           "sequence": [
             "idle_special"
@@ -83060,7 +83127,35 @@
           "actor": 8,
           "source": 10,
           "surface": "surface-790054cc45f1bc9934c1-mobile-light.svg",
-          "at": 51.403906754149226,
+          "at": 60.179086704783124,
+          "clip": "idle_special",
+          "sequence": [
+            "idle_special"
+          ],
+          "duration": 2.1666666666666665,
+          "kind": "respond"
+        },
+        {
+          "actor": 10,
+          "source": 8,
+          "surface": "surface-790054cc45f1bc9934c1-mobile-light.svg",
+          "at": 49.23724008748256,
+          "clip": "idle_transition",
+          "sequence": [
+            {
+              "clip": "idle_transition",
+              "reverse": true
+            },
+            "idle_transition"
+          ],
+          "duration": 5.041666666666667,
+          "kind": "initiate"
+        },
+        {
+          "actor": 8,
+          "source": 10,
+          "surface": "surface-790054cc45f1bc9934c1-mobile-light.svg",
+          "at": 54.278906754149226,
           "clip": "idle_special",
           "sequence": [
             "idle_special"
@@ -83073,11 +83168,16 @@
           "source": 3,
           "surface": "chapter-zh-contributions-mobile-light.svg",
           "at": 34.50308300916211,
-          "clip": "idle_special",
+          "clip": "idle_transition",
           "sequence": [
-            "idle_special"
+            {
+              "clip": "idle_transition",
+              "reverse": true
+            },
+            "idle_relax",
+            "idle_transition"
           ],
-          "duration": 2.1666666666666665,
+          "duration": 5.0625,
           "kind": "acknowledge"
         },
         {
@@ -83085,11 +83185,13 @@
           "source": 10,
           "surface": "surface-790054cc45f1bc9934c1-mobile-light.svg",
           "at": 67.49621899460197,
-          "clip": "laugh",
+          "clip": "squat_down",
           "sequence": [
-            "laugh"
+            "squat_down",
+            "squat",
+            "squat_up"
           ],
-          "duration": 7.625,
+          "duration": 5.5,
           "kind": "acknowledge"
         },
         {
@@ -88045,7 +88147,7 @@
             {
               "clip": "idle_belly",
               "at": 14.88377402,
-              "duration": 5.79166667,
+              "duration": 2.45833333,
               "from": {
                 "x": 403.625,
                 "y": 164.5,
@@ -88060,9 +88162,9 @@
               }
             },
             {
-              "clip": "idle_transition",
-              "at": 20.67544068,
-              "duration": 2.52083333,
+              "clip": "squat_down",
+              "at": 17.34210735,
+              "duration": 2,
               "from": {
                 "x": 403.625,
                 "y": 164.5,
@@ -88077,26 +88179,9 @@
               }
             },
             {
-              "clip": "idle_relax",
-              "at": 23.19627402,
-              "duration": 0.02083333,
-              "from": {
-                "x": 403.625,
-                "y": 164.5,
-                "angle": 0,
-                "face": 1
-              },
-              "to": {
-                "x": 403.625,
-                "y": 164.5,
-                "angle": 0,
-                "face": 1
-              }
-            },
-            {
-              "clip": "idle_transition",
-              "at": 23.21710735,
-              "duration": 2.52083333,
+              "clip": "squat_up",
+              "at": 19.34210735,
+              "duration": 1.97916667,
               "from": {
                 "x": 403.625,
                 "y": 164.5,
@@ -88112,8 +88197,8 @@
             },
             {
               "clip": "idle_belly",
-              "at": 25.73794068,
-              "duration": 7.96374707,
+              "at": 21.32127402,
+              "duration": 12.38041374,
               "from": {
                 "x": 403.625,
                 "y": 164.5,
@@ -88179,9 +88264,43 @@
               }
             },
             {
-              "clip": "idle_special",
+              "clip": "idle_transition",
               "at": 60.57977076,
-              "duration": 2.16666667,
+              "duration": 2.52083333,
+              "from": {
+                "x": 403.625,
+                "y": 164.5,
+                "angle": 0,
+                "face": 1
+              },
+              "to": {
+                "x": 403.625,
+                "y": 164.5,
+                "angle": 0,
+                "face": 1
+              }
+            },
+            {
+              "clip": "idle_relax",
+              "at": 63.1006041,
+              "duration": 0.02083333,
+              "from": {
+                "x": 403.625,
+                "y": 164.5,
+                "angle": 0,
+                "face": 1
+              },
+              "to": {
+                "x": 403.625,
+                "y": 164.5,
+                "angle": 0,
+                "face": 1
+              }
+            },
+            {
+              "clip": "idle_transition",
+              "at": 63.12143743,
+              "duration": 2.52083333,
               "from": {
                 "x": 403.625,
                 "y": 164.5,
@@ -88197,8 +88316,8 @@
             },
             {
               "clip": "idle_belly",
-              "at": 62.74643743,
-              "duration": 8.47803676,
+              "at": 65.64227076,
+              "duration": 5.58220343,
               "from": {
                 "x": 403.625,
                 "y": 164.5,
@@ -88582,43 +88701,9 @@
               }
             },
             {
-              "clip": "squat_down",
+              "clip": "idle_special",
               "at": 43.17909665,
-              "duration": 2,
-              "from": {
-                "x": 576.875,
-                "y": 164.5,
-                "angle": 0,
-                "face": -1
-              },
-              "to": {
-                "x": 576.875,
-                "y": 164.5,
-                "angle": 0,
-                "face": -1
-              }
-            },
-            {
-              "clip": "squat",
-              "at": 45.17909665,
-              "duration": 1.52083333,
-              "from": {
-                "x": 576.875,
-                "y": 164.5,
-                "angle": 0,
-                "face": -1
-              },
-              "to": {
-                "x": 576.875,
-                "y": 164.5,
-                "angle": 0,
-                "face": -1
-              }
-            },
-            {
-              "clip": "squat_up",
-              "at": 46.69992998,
-              "duration": 1.97916667,
+              "duration": 2.16666667,
               "from": {
                 "x": 576.875,
                 "y": 164.5,
@@ -88634,8 +88719,8 @@
             },
             {
               "clip": "idle_belly",
-              "at": 48.67909665,
-              "duration": 5.40124707,
+              "at": 45.34576332,
+              "duration": 8.7345804,
               "from": {
                 "x": 576.875,
                 "y": 164.5,
@@ -89635,7 +89720,7 @@
             {
               "clip": "idle_belly",
               "at": 61.75628957,
-              "duration": 2.45833333,
+              "duration": 5.33333333,
               "from": {
                 "x": 49,
                 "y": 61,
@@ -89651,7 +89736,7 @@
             },
             {
               "clip": "idle_special",
-              "at": 64.2146229,
+              "at": 67.0896229,
               "duration": 2.16666667,
               "from": {
                 "x": 49,
@@ -89668,8 +89753,8 @@
             },
             {
               "clip": "idle_belly",
-              "at": 66.38128957,
-              "duration": 4.44184662,
+              "at": 69.25628957,
+              "duration": 1.56684662,
               "from": {
                 "x": 49,
                 "y": 61,
@@ -89686,7 +89771,41 @@
             {
               "clip": "idle_belly",
               "at": 70.82313618,
-              "duration": 5.5,
+              "duration": 2.16666667,
+              "from": {
+                "x": 49,
+                "y": 61,
+                "angle": 0,
+                "face": 1
+              },
+              "to": {
+                "x": 49,
+                "y": 61,
+                "angle": 0,
+                "face": 1
+              }
+            },
+            {
+              "clip": "idle_special",
+              "at": 72.98980285,
+              "duration": 2.16666667,
+              "from": {
+                "x": 49,
+                "y": 61,
+                "angle": 0,
+                "face": 1
+              },
+              "to": {
+                "x": 49,
+                "y": 61,
+                "angle": 0,
+                "face": 1
+              }
+            },
+            {
+              "clip": "idle_belly",
+              "at": 75.15646952,
+              "duration": 5.15046562,
               "from": {
                 "x": 49,
                 "y": 61,
@@ -89702,7 +89821,7 @@
             },
             {
               "clip": "squat_down",
-              "at": 76.32313618,
+              "at": 80.30693514,
               "duration": 2,
               "from": {
                 "x": 49,
@@ -89718,8 +89837,25 @@
               }
             },
             {
+              "clip": "squat",
+              "at": 82.30693514,
+              "duration": 1.52083333,
+              "from": {
+                "x": 49,
+                "y": 61,
+                "angle": 0,
+                "face": 1
+              },
+              "to": {
+                "x": 49,
+                "y": 61,
+                "angle": 0,
+                "face": 1
+              }
+            },
+            {
               "clip": "squat_up",
-              "at": 78.32313618,
+              "at": 83.82776847,
               "duration": 1.97916667,
               "from": {
                 "x": 49,
@@ -89736,42 +89872,8 @@
             },
             {
               "clip": "idle_belly",
-              "at": 80.30230285,
-              "duration": 0.00463229,
-              "from": {
-                "x": 49,
-                "y": 61,
-                "angle": 0,
-                "face": 1
-              },
-              "to": {
-                "x": 49,
-                "y": 61,
-                "angle": 0,
-                "face": 1
-              }
-            },
-            {
-              "clip": "laugh",
-              "at": 80.30693514,
-              "duration": 7.625,
-              "from": {
-                "x": 49,
-                "y": 61,
-                "angle": 0,
-                "face": 1
-              },
-              "to": {
-                "x": 49,
-                "y": 61,
-                "angle": 0,
-                "face": 1
-              }
-            },
-            {
-              "clip": "idle_belly",
-              "at": 87.93193514,
-              "duration": 2.67158147,
+              "at": 85.80693514,
+              "duration": 4.79658147,
               "from": {
                 "x": 49,
                 "y": 61,
@@ -90087,8 +90189,59 @@
               }
             },
             {
-              "clip": "idle_special",
+              "clip": "idle_transition",
               "at": 41.46825257,
+              "duration": 2.52083333,
+              "from": {
+                "x": 147,
+                "y": 61,
+                "angle": 0,
+                "face": -1
+              },
+              "to": {
+                "x": 147,
+                "y": 61,
+                "angle": 0,
+                "face": -1
+              }
+            },
+            {
+              "clip": "idle_transition",
+              "at": 43.9890859,
+              "duration": 2.52083333,
+              "from": {
+                "x": 147,
+                "y": 61,
+                "angle": 0,
+                "face": -1
+              },
+              "to": {
+                "x": 147,
+                "y": 61,
+                "angle": 0,
+                "face": -1
+              }
+            },
+            {
+              "clip": "idle_belly",
+              "at": 46.50991923,
+              "duration": 3.73351328,
+              "from": {
+                "x": 147,
+                "y": 61,
+                "angle": 0,
+                "face": -1
+              },
+              "to": {
+                "x": 147,
+                "y": 61,
+                "angle": 0,
+                "face": -1
+              }
+            },
+            {
+              "clip": "idle_special",
+              "at": 50.24343252,
               "duration": 2.16666667,
               "from": {
                 "x": 147,
@@ -90105,76 +90258,8 @@
             },
             {
               "clip": "idle_belly",
-              "at": 43.63491923,
-              "duration": 6.60851328,
-              "from": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              },
-              "to": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              }
-            },
-            {
-              "clip": "squat_down",
-              "at": 50.24343252,
-              "duration": 2,
-              "from": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              },
-              "to": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              }
-            },
-            {
-              "clip": "squat",
-              "at": 52.24343252,
-              "duration": 1.52083333,
-              "from": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              },
-              "to": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              }
-            },
-            {
-              "clip": "squat_up",
-              "at": 53.76426585,
-              "duration": 1.97916667,
-              "from": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              },
-              "to": {
-                "x": 147,
-                "y": 61,
-                "angle": 0,
-                "face": -1
-              }
-            },
-            {
-              "clip": "idle_belly",
-              "at": 55.74343252,
-              "duration": 3.98379896,
+              "at": 52.41009918,
+              "duration": 7.31713229,
               "from": {
                 "x": 147,
                 "y": 61,
