@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import {readTraces,summarizeTraces} from './profile-living-traces.mjs';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
@@ -534,6 +535,16 @@ function surfaceActivity(entry,markup,context,byName){
  let social=common.rank,sharedEvidence=1,workflowPressure=0;
  for(const id of refs){const signal=context.shared.repositories[id];if(!signal)continue;const weight=signal.evidence/refs.size;social+=signal.rank*weight;sharedEvidence+=weight;}
  for(const id of refs)workflowPressure+=(context.workflow[id]?.pressure??0)/refs.size;
+ const visitor=context.visitor,habitat=entry.variants?.some(v=>v.name.startsWith('living-traces-'));
+ const linked=visitor&&[...refs].reduce((n,id)=>n+(visitor.repositories[id]??0),0);
+ const relevance=habitat?1:linked/(1+linked);
+ const stimulus=visitor?.signals;
+ if(stimulus&&relevance){
+  const drive=stimulus.activity+stimulus.explore,calm=stimulus.rest;
+  const strength=relevance*(drive+calm);
+  weighted+=relevance*drive;evidence+=strength;
+  social+=relevance*stimulus.social;sharedEvidence+=relevance*stimulus.social;
+ }
  return {section:entry.territory,repositories:[...refs].sort(),rank:weighted/evidence,evidence:evidence-1,sharedRank:social/sharedEvidence,sharedEvidence:sharedEvidence-1,workflowPressure};
 }
 
@@ -1236,6 +1247,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
  const worlds=[],newPages=[];
  const snapshot=JSON.parse(await fs.readFile(path.join(ROOT,'profile-data.json'),'utf8'));
  model.activity=activityContext(snapshot);
+ model.activity.visitor=summarizeTraces(await readTraces(ROOT),model.activity.asOf);
  const previousWorld=await fs.readFile(path.join(ROOT,'data/profile/naiwa-world.json'),'utf8').then(JSON.parse,error=>{if(error.code==='ENOENT')return {worlds:[]};throw error;});
  const history=new Map(previousWorld.worlds.map(w=>[w.file+'|'+w.viewport+'|'+w.theme,w.memory]));
  dynamics.activity=model.activity;dynamics.activityScale=model.activityScale;

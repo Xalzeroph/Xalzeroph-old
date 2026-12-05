@@ -10,6 +10,7 @@ const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['i
 const relative=url=>path.relative(root,fileURLToPath(url)).split(path.sep).join('/');
 const closure=async name=>new Set([...await moduleClosure(new URL(name,import.meta.url))].map(([url])=>relative(url)));
 async function plan(){
+ if(process.env.GITHUB_EVENT_NAME==='issue_comment')return {refresh:false,reason:'visitor state only'};
  if(process.env.GITHUB_EVENT_NAME!=='push')return {refresh:true,reason:'scheduled, manual or preview refresh'};
  const event=JSON.parse(await fs.readFile(process.env.GITHUB_EVENT_PATH,'utf8'));
  const before=event.before;

@@ -1,4 +1,6 @@
 import path from 'node:path';
+import {readTraces,summarizeTraces} from './profile-living-traces.mjs';
+import {observatoryArt} from './profile-render-living-traces.mjs';
 import {fileURLToPath} from 'node:url';
 import {hash} from './profile-platform-utils.mjs';
 import {contributionScene} from './profile-contribution-scene.mjs';
@@ -29,6 +31,8 @@ export async function buildProfile(ROOT){
   Promise.all(['theory','works','composition','hero-art'].map(async kind=>[kind,Object.fromEntries(await Promise.all(['light','dark'].map(async theme=>[theme,await assets.sourceHash('assets/atelier/'+kind+'-'+theme+'.png')])))]))
  ]);
  const model=createRenderModel(D,history.trim().split(/\r?\n/).filter(Boolean).map(JSON.parse).sort((a,b)=>a.date.localeCompare(b.date)));
+ const traces=await readTraces(ROOT);
+ model.livingTraces=summarizeTraces(traces,D.platform.temporal.date);
  const icons=createIconRenderer(octicons),identity=createBrandRenderer(model,astronomy,icons,assets),panels=createPanelRenderer(model,assets),native=createNativeRenderer(model,icons);
  const spatial=contributionScene(D.contributions.current.days,D.contributions.current.from,false);
  const brands=Object.fromEntries(['en','zh'].map(l=>[l,identity.sharedBrand(l)]));
@@ -38,6 +42,7 @@ export async function buildProfile(ROOT){
  const jobs=createRenderPlan({model,identity,panels,native,icons,octicons,sources});
  const nai=await compileNaiwaWorld(ROOT,pages,jobs,assets,signature,naiwaSignature);
  pages=nai.pages;
+ if(traces.issue)for(const theme of ['dark','light'])jobs.push({name:'living-traces-observatory-'+theme+'.svg',input:hash(JSON.stringify([model.livingTraces,nai.world.worlds.map(w=>[w.file,w.viewport,w.theme,w.population,w.visitedSurfaces,w.eligible,w.encounters.length])])),render:()=>observatoryArt(theme,model.livingTraces,nai.world)});
  const {reused,rendered}=await assets.execute(jobs,signature);
  const delivery=await compileSvgDelivery(ROOT,pages,assets);
  pages=publishDeliveryUrls(ROOT,delivery.pages,D.identity);
