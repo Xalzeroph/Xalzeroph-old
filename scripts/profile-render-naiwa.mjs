@@ -473,6 +473,20 @@ function activityContext(snapshot){
   repositoryEvidence[id]=weight;
  }
  const shared={global:eventSignal(sharedEvents),repositories:Object.fromEntries([...sharedByRepository].map(([id,series])=>[id,eventSignal(series)]))};
+ const workflow={};
+ const activeDates=completed.filter(([,n])=>n>0).map(([day])=>Date.parse(day));
+ const activeGaps=activeDates.slice(1).map((day,i)=>(day-activeDates[i])/86400000);
+ for(const row of snapshot.platform.analytics.workflowHealth.byRepository){
+  const id=repos.get(row.repository);if(!id||!row.completed||!row.latestAt)continue;
+  const age=Math.max(0,(Date.parse(asOf)-Date.parse(row.latestAt))/86400000);
+  // A stale latest run has no claim to be a current failure. The
+  // empirical survival function shrinks its effect toward neutrality.
+  const freshness=activeGaps.length?activeGaps.filter(g=>g>=age).length/activeGaps.length:0;
+  const reliability=row.completed/(row.completed+1);
+  const outcome=row.latestConclusion==='success'?1:row.latestConclusion==='failure'?-1:0;
+  const pressure=row.latestStatus==='completed'?outcome*freshness*reliability:0;
+  workflow[id]={age,freshness,reliability,pressure,latestConclusion:row.latestConclusion,source:'platform.analytics.workflowHealth'};
+ }
  const links={};
  for(const e of snapshot.platform.projectGraph.edges){
   const a=repos.get(e.source),b=repos.get(e.target);
@@ -498,7 +512,7 @@ function activityContext(snapshot){
   evolution:palette(own.map(v=>[languageColors[v.language],repositories[v.fullName.toLowerCase()]])),
   about:palette(languages)
  };
- return {...global,asOf,sections,repositories,repositorySources,repositoryEvidence,repositorySignals,shared,links,palettes};
+ return {...global,asOf,sections,repositories,repositorySources,repositoryEvidence,repositorySignals,shared,workflow,links,palettes};
 }
 // A native card's existing GitHub URL identifies its repository. Never
 // infer a repository from display text or locale-specific labels.
@@ -517,9 +531,10 @@ function surfaceActivity(entry,markup,context,byName){
   weighted+=context.repositories[id]*weight;evidence+=weight;
  }
  const common=context.shared.global;
- let social=common.rank,sharedEvidence=1;
+ let social=common.rank,sharedEvidence=1,workflowPressure=0;
  for(const id of refs){const signal=context.shared.repositories[id];if(!signal)continue;const weight=signal.evidence/refs.size;social+=signal.rank*weight;sharedEvidence+=weight;}
- return {section:entry.territory,repositories:[...refs].sort(),rank:weighted/evidence,evidence:evidence-1,sharedRank:social/sharedEvidence,sharedEvidence:sharedEvidence-1};
+ for(const id of refs)workflowPressure+=(context.workflow[id]?.pressure??0)/refs.size;
+ return {section:entry.territory,repositories:[...refs].sort(),rank:weighted/evidence,evidence:evidence-1,sharedRank:social/sharedEvidence,sharedEvidence:sharedEvidence-1,workflowPressure};
 }
 
 // Relation weights are the profile's existing graph, with identity self-links.
@@ -538,17 +553,55 @@ const interest=(s,previous,context)=>visibilityPrior(s)*Math.exp(s.activity.rank
 // A semantic habitat is independent of render offset, locale text and theme.
 const habitatKeys=s=>s.activity.repositories.length?s.activity.repositories.map(id=>'repo:'+id):['section:'+(s.territory??'profile')];
 const exposure=(memory,s)=>habitatKeys(s).reduce((n,key)=>n+(memory?.[key]||0),0)/habitatKeys(s).length;
-function explorerIdentities(sets,activity){
- const counts=new Map();
- return sets.map(set=>{
+function explorerIdentities(sets,activity,history){
+ // Normalize each assigned habitat profile. History describes experience,
+ // while assignment describes the next route, not a new individual.
+ const profiles=sets.map(set=>{
   const evidence=new Map();
   for(const s of set)for(const key of habitatKeys(s)){
    const weight=key.startsWith('repo:')?1+(activity.repositories[key.slice(5)]??0):1;
    evidence.set(key,(evidence.get(key)||0)+weight/habitatKeys(s).length);
   }
-  const key=[...evidence].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0]?.[0]??'section:profile';
-  const ordinal=counts.get(key)||0;counts.set(key,ordinal+1);
-  return 'explorer:'+key+':'+ordinal;
+  return evidence;
+ });
+ const old=Object.entries(history).filter(([id])=>id.startsWith('explorer:')).sort(([a],[b])=>a.localeCompare(b));
+ const reserved=new Set(old.map(([id])=>id)),assigned=Array(sets.length);
+ if(old.length&&sets.length){
+  // Bhattacharyya overlap between normalized distributions. Each old
+  // identity is used at most once, including when the population shrinks.
+  const total=map=>[...map.values()].reduce((n,x)=>n+x,0);
+  const histories=old.map(([,values])=>{const map=new Map(Object.entries(values));return {map,mass:total(map)};});
+  const weights=profiles.map(profile=>{
+   const mass=total(profile);
+   return histories.map(h=>mass&&h.mass?[...profile].reduce((n,[key,v])=>n+Math.sqrt(v/mass*(h.map.get(key)||0)/h.mass),0):0);
+  });
+  // Rectangular minimum-cost assignment by shortest augmenting paths.
+  // Dummy columns allow a genuinely new identity when overlap is zero.
+  const n=sets.length,m=old.length+n,u=new Float64Array(n+1),v=new Float64Array(m+1),p=new Int32Array(m+1),way=new Int32Array(m+1);
+  for(let i=1;i<=n;i++){
+   p[0]=i;let j0=0;
+   const d=new Float64Array(m+1).fill(Infinity),used=new Uint8Array(m+1);
+   do{
+    used[j0]=1;const i0=p[j0];let delta=Infinity,j1=0;
+    for(let j=1;j<=m;j++)if(!used[j]){
+     const cost=-(weights[i0-1][j-1]??0)-u[i0]-v[j];
+     if(cost<d[j]){d[j]=cost;way[j]=j0;}
+     if(d[j]<delta){delta=d[j];j1=j;}
+    }
+    for(let j=0;j<=m;j++)if(used[j]){u[p[j]]+=delta;v[j]-=delta;}else d[j]-=delta;
+    j0=j1;
+   }while(p[j0]);
+   do{const j1=way[j0];p[j0]=p[j1];j0=j1;}while(j0);
+  }
+  for(let j=1;j<=old.length;j++)if(p[j]&&weights[p[j]-1][j-1]>0)assigned[p[j]-1]=old[j-1][0];
+ }
+ const counts=new Map();
+ return profiles.map((profile,i)=>{
+  if(assigned[i])return assigned[i];
+  const key=[...profile].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0]?.[0]??'section:profile';
+  let ordinal=counts.get(key)||0,id;
+  do{id='explorer:'+key+':'+ordinal++;}while(reserved.has(id));
+  counts.set(key,ordinal);reserved.add(id);return id;
  });
 }
 // Advance only on the source snapshot's date. Rebuilding the same day
@@ -589,7 +642,7 @@ function behavior(random,model,identity){
     const novelty=(1+exposure)**(-disposition.curiosity);
     const continuity=last===null?1:1/(1+Math.abs(g.activity-last.activity)/model.activityScale);
     const rank=surface.activity.rank;
-    const expression=Math.exp((2*rank-1+disposition.activity)*g.activity/model.activityScale);
+    const expression=Math.exp((2*rank-1+disposition.activity+surface.activity.workflowPressure)*g.activity/model.activityScale);
     return novelty*continuity*expression/(fatigue*(1+g.seam/model.graph.tolerance));
    },random);
    if(!candidate)break;
@@ -1244,7 +1297,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
     let best=0;for(let i=1;i<count;i++)if(loads[i]<loads[best])best=i;
     sets[best].add(surface);loads[best]+=work.get(surface);
    }
-   const identities=explorerIdentities(sets,model.activity),visitsFor=id=>memory.baseline.visits[id];
+   const identities=explorerIdentities(sets,model.activity,memory.baseline.visits),visitsFor=id=>memory.baseline.visits[id];
    const visited=new Map(homes.map(s=>[s,1])),social=new Set(hubCandidates);
    // Sequential sampling, rather than the exponential partition over
    // coverage permutations. Assignment is a coverage fallback, not a territory.

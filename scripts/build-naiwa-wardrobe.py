@@ -357,6 +357,7 @@ def surface(im,pose,density):
     radius=max(1.,float(distance.max()))
     torsoSeed=(support>.88)&(distance>radius*.54)&skin
     outsideSeed=((support<.22)|((support<.86)&(distance<radius*.24)))&skin
+    foreground=np.zeros_like(alpha)
     if torsoSeed.any() and outsideSeed.any():
         markers=np.zeros(alpha.shape,np.int32)
         markers[~skin]=3
@@ -369,6 +370,11 @@ def surface(im,pose,density):
         torso=(markers==1).astype(np.float32)
         torso=cv2.GaussianBlur(torso,(0,0),max(.45,density*.32))
         support*=smooth(.08,.88,np.maximum(torso,smooth(.89,.99,support)))
+        # The outside basin is evidence of a protruding body part. Keep
+        # the head and paws in front, without erasing the deep torso.
+        exterior=(markers==2).astype(np.float32)
+        exterior=cv2.GaussianBlur(exterior,(0,0),max(.45,density*.32))
+        foreground=exterior*(1-smooth(.89,.99,body))
     # Use the sampled native contour rather than clothing opacity for the
     # face and paws; all cut pieces share the foreground visibility field.
     core=(support>.65)&skin
@@ -382,6 +388,9 @@ def surface(im,pose,density):
     contrast=np.maximum(local-lum,0)
     threshold=max(float(np.quantile(contrast[core],.9)) if core.any() else .05,1/255)
     occlusion*=1-smooth(threshold,threshold*2.6,contrast)*(1-smooth(lo,hi+1e-5,lum))
+    # Soft depth priority is shared by all materials and derived from
+    # source anatomy, not from the color of the outfit.
+    foreground=np.maximum(foreground,(1-headGuard)*alpha)
     ux,uy=grad(u);tx,ty=grad(t)
     stretch=np.hypot(tx,ty)
     typical=max(float(np.median(stretch[core])) if core.any() else 1/density,1e-6)
@@ -395,7 +404,7 @@ def surface(im,pose,density):
     direction=np.array([float(lightX[core].mean()),float(lightY[core].mean())]) if core.any() else np.zeros(2)
     direction/=max(float(np.linalg.norm(direction)),1e-6)
     return dict(native=native,alpha=alpha,u=u,t=t,support=support,occlusion=occlusion,fitted=fitted,body=body,headGuard=headGuard,
-        scale=scale,lighting=lighting,direction=direction,compression=compression,
+        scale=scale,lighting=lighting,direction=direction,compression=compression,foreground=foreground,
         ux=ux,uy=uy,stretch=stretch)
 
 def dress(im,role,pose,palette,density,observed):
@@ -428,6 +437,9 @@ def dress(im,role,pose,palette,density,observed):
             return smooth(-.5,.5,(field-.5)/np.maximum(np.hypot(gx,gy),np.finfo(np.float32).eps))
         coverage=antialias(cut)*antialias(material_support)*occlusion*alpha*visibility
         if mount=='garment' and garment is not None:coverage*=garment
+        # The arm-root sleeve may cover a proximal limb, but a torso
+        # panel should not paint over a paw in front of it.
+        if wrap:coverage*=1-observed['foreground']
         sleeve=np.zeros_like(alpha)
         cuff=np.zeros_like(alpha)
         sleeve_u,sleeve_t=material_u,t
@@ -537,7 +549,7 @@ def dress(im,role,pose,palette,density,observed):
         # The raised seam casts a contact shadow onto the body or underlying
         # fabric. The garment is composited as a volume, not as a skin decal.
         cast=cv2.GaussianBlur(coverage,(0,0),max(.6,thickness*.8))*(1-coverage)
-        rgb*=1-(cast*.22)[...,None]
+        rgb*=1-(cast*.22*(1-observed['foreground']))[...,None]
         rgb,outalpha=over(rgb,outalpha,srgb_to_linear(cloth),coverage)
     out=Image.fromarray(np.rint(np.clip(np.dstack((linear_to_srgb(rgb),outalpha)),0,1)*255).astype(np.uint8),'RGBA')
     crownSpec=spec.get('crown')
