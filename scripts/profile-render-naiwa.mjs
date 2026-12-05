@@ -427,7 +427,10 @@ function activityContext(snapshot){
   return values.length?(less+equal/2)/values.length:.5;
  };
  const daily=completed.map(([,n])=>n),active=daily.filter(n=>n>0);
- const global={date,count,rank:rank(daily,count),activeRank:rank(active,count),cadence:active.length/Math.max(1,daily.length),samples:completed.length};
+ const weekday=new Date(asOf+'T00:00:00Z').getUTCDay();
+ const sameWeekday=completed.filter(([d])=>new Date(d+'T00:00:00Z').getUTCDay()===weekday);
+ const weekdayCadence=sameWeekday.length?sameWeekday.filter(([,n])=>n>0).length/sameWeekday.length:active.length/Math.max(1,daily.length);
+ const global={date,count,rank:rank(daily,count),activeRank:rank(active,count),cadence:active.length/Math.max(1,daily.length),weekdayCadence,samples:completed.length};
  const ownership=new Map([
   ['RepositoryCreated','works'],['ReleasePublished','works'],
   ['ExternalPRMerged','contributions'],
@@ -501,6 +504,17 @@ function affinity(a,b,context){
  return sum/(A.length*B.length);
 }
 const interest=(s,previous,context)=>Math.exp(s.activity.rank-.5+affinity(previous,s,context));
+// Advance only on the source snapshot's date. Rebuilding the same day
+// reuses its baseline; a repeated workflow cannot compound simulated history.
+function priorMemory(previous,activity){
+ const date=activity.asOf;
+ if(!previous||previous.date>date)return {date,baseline:{individual:{},pairs:{}}};
+ if(previous.date===date)return {date,baseline:previous.baseline};
+ const days=(Date.parse(date)-Date.parse(previous.date))/86400000;
+ const retention=Math.exp(-days*activity.cadence);
+ const decay=rows=>Object.fromEntries(Object.entries(rows).map(([id,values])=>[id,Object.fromEntries(Object.entries(values).map(([key,n])=>[key,n*retention]))]));
+ return {date,baseline:{individual:decay(previous.next.individual),pairs:decay(previous.next.pairs)}};
+}
 function behavior(random,model,role){
  // Measure actual played clips, rather than treating all stationary
  // gestures as recovery or counting overlapping action bundles separately.
@@ -545,7 +559,7 @@ function behavior(random,model,role){
   const capacity=Math.max(0,surface.geometry.hi-surface.geometry.lo)/(2*surface.geometry.radius);
   return random()<(1-energy)*capacity/(1+capacity);
  };
- const dwell=surface=>weightedChoice(model.restSamples,t=>Math.exp(-(2*surface.activity.rank-1)*t/model.restTime),random);
+ const dwell=surface=>weightedChoice(model.restSamples,t=>Math.exp(-(2*surface.activity.rank-1+model.activity.weekdayCadence-model.activity.cadence)*t/model.restTime),random);
  return {update,choose,wantsRest,dwell};
 }
 // Route topology is the only difference between bounded and page-wide habitats.
@@ -1077,6 +1091,8 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
  const worlds=[],newPages=[];
  const snapshot=JSON.parse(await fs.readFile(path.join(ROOT,'profile-data.json'),'utf8'));
  model.activity=activityContext(snapshot);
+ const previousWorld=await fs.readFile(path.join(ROOT,'data/profile/naiwa-world.json'),'utf8').then(JSON.parse,error=>{if(error.code==='ENOENT')return {worlds:[]};throw error;});
+ const history=new Map(previousWorld.worlds.map(w=>[w.file+'|'+w.viewport+'|'+w.theme,w.memory]));
  dynamics.activity=model.activity;dynamics.activityScale=model.activityScale;
  for(const [file,markup] of pages){
   const identity=snapshot.identity.login;
@@ -1262,7 +1278,8 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
     return buildTimeline([{...home,region}],gapDuration,manifest.clips,stream,hub,model,{startPhase:0,minDuration:horizon,residentHome:home});
    });
    routes.unshift(...residents);
-   const scheduled=scheduleColony(routes,manifest.clips,manifest.unit,random,{...dynamics,surfaceActivity:new Map(surfaces.map(s=>[s.name,s.activity.rank]))},surfaces,model.graph.social);
+   const memory=priorMemory(history.get(file+'|'+viewport+'|'+theme),model.activity);
+   const scheduled=scheduleColony(routes,manifest.clips,manifest.unit,random,{...dynamics,memory,surfaceActivity:new Map(surfaces.map(s=>[s.name,s.activity.rank]))},surfaces,model.graph.social);
    colony={...scheduled,names:surfaces.map(s=>s.name),demography,target,meetingSiteCount:meetingSites.size,gatheringCapacities:[...meetingSites.values()].map(s=>s.length),sharedDestinations:hub.size};
    colonyCache.set(planKey,colony);
    }
@@ -1289,7 +1306,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
     const used=actorClips(actors);
     jobs.push({name,input:hash(JSON.stringify([naiwaSignature,s.input,manifest.unit,motionHash,used.map(n=>[n,manifest.clips[n]]),actors,duration,textureLinks])),render:async()=>overlay(s.svg,s,actors,duration,manifest,atlas,theme,motion,programs,Object.keys(textureLinks).length?resolveWardrobe(textureLinks,await wardrobe()):{})});
    }
-   worlds.push({file,viewport,theme,eligible,graph,activeSurfaces:surfaces.length,surfaceTopology:surfaces.map(s=>({id:nodeId(s.entry),file:s.name,transport:s.entry.transport,source:s.entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme)?.name??null,label:s.entry.label??null,territory:s.territory,role:s.role,activity:s.activity,depth:s.entry.depth,dimensions:[s.w,s.h],size:s.size,displayBodyPixels:policy.readingPixels[viewport],ledge:s.ledge})),demography:{expected:demography.expected,residents:demography.resident,explorers:demography.explorers,probabilities:demography.probabilities},meetingSites:meetingSiteCount,gatheringCapacities,sharedDestinations,target,population:members.length,duration:precision(duration),socialScore:precision(socialSeconds),encounters,reactions,relationships:colony.relationships,radius,distribution,members:members.map(a=>({id:a.id,anchored:a.startPhase!==undefined,role:a.role,home:a.home,duration:precision(duration),phase:precision(a.phase),start:a.start,perches:a.perches,speed:a.speed,rest:a.rest,route:a.plan.map(p=>p.name),portals:a.portals})),perches:members.reduce((n,v)=>n+v.perches,0),surfaces:all});
+   worlds.push({file,viewport,theme,eligible,graph,activeSurfaces:surfaces.length,surfaceTopology:surfaces.map(s=>({id:nodeId(s.entry),file:s.name,transport:s.entry.transport,source:s.entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme)?.name??null,label:s.entry.label??null,territory:s.territory,role:s.role,activity:s.activity,depth:s.entry.depth,dimensions:[s.w,s.h],size:s.size,displayBodyPixels:policy.readingPixels[viewport],ledge:s.ledge})),demography:{expected:demography.expected,residents:demography.resident,explorers:demography.explorers,probabilities:demography.probabilities},meetingSites:meetingSiteCount,gatheringCapacities,sharedDestinations,target,population:members.length,duration:precision(duration),socialScore:precision(socialSeconds),encounters,reactions,relationships:colony.relationships,memory:colony.memory,radius,distribution,members:members.map(a=>({id:a.id,identity:a.identity,anchored:a.startPhase!==undefined,role:a.role,home:a.home,duration:precision(duration),phase:precision(a.phase),start:a.start,perches:a.perches,speed:a.speed,rest:a.rest,route:a.plan.map(p=>p.name),portals:a.portals})),perches:members.reduce((n,v)=>n+v.perches,0),surfaces:all});
 
   }
   let cursor=0;const parts=[];

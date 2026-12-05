@@ -319,7 +319,9 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
  // cost accumulates once per pair: triple occupancy incurs three pair costs.
  const repulsion=Math.log1p(surfaces.length);
 
+ let explorer=0;
  for(const preferred of routes){
+  const identity=preferred.role??'explorer:'+explorer++;
   // Social utility is continuous: genuine available encounters compete
   // with dispersion rather than being enabled by a fixed Bernoulli gate.
   // An optional visit may compete for an occupied habitat. Search its
@@ -365,7 +367,7 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
     best=evaluate(lo+(hi-lo)*x);
    }
   }
-  if(best){socialSeconds+=best.social;members.push({...route,...best,id:members.length});break;}
+  if(best){socialSeconds+=best.social;members.push({...route,...best,id:members.length,identity});break;}
   }
  }
  const encounters=[],reactions=[],locked=new WeakSet(),windows=[];
@@ -422,6 +424,12 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
  // Exposure belongs to individuals and their pair relation, not to the
  // whole population. Reciprocal responses favor comparable motion energy.
  const individual=new Map(),relations=new Map();
+ const memory=policy.memory,active=new Set(members.map(m=>m.identity));
+ const baseline=memory.baseline;
+ const copy=(rows,predicate)=>Object.fromEntries(Object.entries(rows).filter(([id])=>predicate(id)).map(([id,values])=>[id,{...values}]));
+ const next={individual:copy(baseline.individual,id=>active.has(id)),pairs:copy(baseline.pairs,id=>id.split('|').every(x=>active.has(x)))};
+ const pairIdentity=(a,b)=>[a.identity,b.identity].sort().join('|');
+ const record=(rows,id,key)=>{const values=rows[id]??={};values[key]=(values[key]||0)+1;};
  const relation=(a,b)=>Math.min(a.id,b.id)+'|'+Math.max(a.id,b.id);
  const remember=(store,id,key)=>{
   if(!store.has(id))store.set(id,new Map());
@@ -433,6 +441,7 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
   for(const piece of occupied)locked.add(piece);
   const key=JSON.stringify(gesture.sequence);
   remember(individual,member.id,key);remember(relations,relation(member,source),key);
+  record(next.individual,member.identity,key);record(next.pairs,pairIdentity(member,source),key);
   reactions.push({actor:member.id,source:source.id,surface:surface.name,at:time,clip:typeof gesture.sequence[0]==='string'?gesture.sequence[0]:gesture.sequence[0].clip,sequence:gesture.sequence,duration:gesture.duration,kind});
  };
  const select=(slot,source,window,reply)=>{
@@ -440,7 +449,7 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
   const actorUse=individual.get(slot.member.id),pairUse=relations.get(relation(slot.member,source));
   for(const g of socialGraph.get(slot.v.clip)??[]){
    if(g.duration>window+EPS)continue;
-   const key=JSON.stringify(g.sequence),exposure=(actorUse?.get(key)||0)+(pairUse?.get(key)||0);
+   const key=JSON.stringify(g.sequence),exposure=(actorUse?.get(key)||0)+(pairUse?.get(key)||0)+(baseline.individual[slot.member.identity]?.[key]||0)+(baseline.pairs[pairIdentity(slot.member,source)]?.[key]||0);
    const coherence=reply?Math.min(g.activity,reply.activity)/Math.max(g.activity,reply.activity):1;
    const rank=policy.surfaceActivity.get(slot.surface.name)??policy.activity.rank;
    const expression=Math.exp((rank-(1-rank))*g.activity/policy.activityScale);
@@ -472,5 +481,5 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
    if(plan){apply(plan,source,'acknowledge');break;}
   }
  }
- return {duration:total,members,socialSeconds,radius,encounters,reactions,distribution:occupancy(members,total),relationships:[...relations].map(([pair,use])=>({actors:pair.split('|').map(Number),gestures:use.size,interactions:[...use.values()].reduce((a,b)=>a+b,0)}))};
+ return {duration:total,members,socialSeconds,radius,encounters,reactions,memory:{...memory,next},distribution:occupancy(members,total),relationships:[...relations].map(([pair,use])=>({actors:pair.split('|').map(Number),gestures:use.size,interactions:[...use.values()].reduce((a,b)=>a+b,0)}))};
 }
