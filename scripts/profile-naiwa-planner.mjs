@@ -480,5 +480,46 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
    if(plan){apply(plan,source,'acknowledge');break;}
   }
  }
+ // Consume the remaining alignment time with native closed action cycles.
+ // A prone reservation already contains the swept union of these gestures,
+ // so replacing its interior cannot enlarge any collision reservation.
+ const recovery=socialGraph.get('rest_prone');
+ const shortest=Math.min(...recovery.map(g=>g.duration));
+ for(const member of members){
+  const exposure=new Map();
+  for(const surface of member.plan){
+   const rank=policy.surfaceActivity.get(surface.name)??policy.activity.rank;
+   const dwell=policy.restTime/Math.exp(rank-.5);
+   const next=[];
+   for(const v of surface.segments){
+    if(v.clip!=='rest_prone'||v.duration<dwell+shortest){next.push(v);continue;}
+    let at=v.at,remaining=v.duration;
+    const hold=duration=>{
+     if(duration>EPS){next.push({...v,at,duration});at+=duration;remaining-=duration;}
+    };
+    while(remaining>=dwell+shortest){
+     hold(dwell);
+     let best=-Infinity,chosen;
+     for(const g of recovery){
+      if(g.duration>remaining+EPS)continue;
+      const key=JSON.stringify(g.sequence),used=exposure.get(key)||0;
+      const weight=g.activity*Math.exp((rank-.5)*g.activity/policy.activityScale)/(1+used);
+      const score=Math.log(weight)-Math.log(-Math.log(Math.max(Number.EPSILON,random())));
+      if(score>best){best=score;chosen=g;}
+     }
+     if(!chosen)break;
+     const key=JSON.stringify(chosen.sequence);exposure.set(key,(exposure.get(key)||0)+1);
+     for(const item of chosen.sequence){
+      const clip=typeof item==='string'?item:item.clip,duration=clips[clip].duration;
+      next.push({...v,clip,at,duration,loop:false,reverse:typeof item==='object'&&item.reverse});
+      at+=duration;remaining-=duration;
+     }
+    }
+    hold(remaining);
+   }
+   surface.segments=next;
+  }
+  member.reservations=reservations(member,member.phase,total,radius,policy);
+ }
  return {duration:total,members,socialSeconds,radius,encounters,reactions,memory:{...memory,next},distribution:occupancy(members,total),relationships:[...relations].map(([pair,use])=>({actors:pair.split('|').map(Number),gestures:use.size,interactions:[...use.values()].reduce((a,b)=>a+b,0)}))};
 }

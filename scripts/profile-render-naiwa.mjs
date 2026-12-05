@@ -1061,14 +1061,23 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
   const b=Buffer.from(c.features,'base64'),stride=motion.featureSize/2;
   c.features=Array.from({length:b.length/stride},(_,i)=>Uint8Array.from({length:motion.featureSize},(_,j)=>j%2?b[i*stride+(j>>1)]&15:b[i*stride+(j>>1)]>>4));
  }
- // Derive a prone hold and exact reversible transition from native crawl-down.
- // The alpha centroid and vertical second moment locate the deepest settled pose.
+ // Select a low, elongated and settled native silhouette, not merely a
+ // low centroid (a crouching upright pose can have the same centroid).
  const down=manifest.clips.crawl_down,desc=motion.clips.crawl_down,side=Math.sqrt(motion.featureSize/2);
  let deepest=Infinity,settled=0;
  for(const [i,feature] of desc.features.entries()){
-  let mass=0,energy=0;
-  for(let y=0;y<side;y++)for(let x=0;x<side;x++){const a=feature[y*side+x];mass+=a;energy+=a*(side-y)**2;}
-  const score=energy/Math.max(1,mass);
+  let left=side,right=-1,top=side,bottom=-1;
+  for(let y=0;y<side;y++)for(let x=0;x<side;x++)if(feature[y*side+x]){
+   left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
+  }
+  let mass=0,head=0;
+  for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
+   const a=feature[y*side+x]*((x-left)/Math.max(1,right-left))**3;
+   mass+=a;head+=a*(bottom-y);
+  }
+  const shape=(bottom-top+1+head/Math.max(Number.EPSILON,mass))/(right-left+1);
+  const change=(featureDistance(feature,desc.features[Math.max(0,i-1)])+featureDistance(feature,desc.features[Math.min(desc.features.length-1,i+1)]))/(2*feature.length);
+  const score=shape+change;
   if(score<deepest){deepest=score;settled=i;}
  }
  const derive=(name,order)=>{
@@ -1098,7 +1107,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
   envelope.bottom=Math.max(envelope.bottom,c.y+c.h);
  }
  const model=motionModel(manifest.clips,motion,manifest.unit);
- const dynamics={...policy,bodySpeed:model.bodySpeed,turnTime:model.turnTime,restTime:model.restTime,gaitPeriod:model.gaitPeriod};
+ const dynamics={...policy,bodySpeed:model.bodySpeed,turnTime:model.turnTime,restTime:model.restTime,gaitPeriod:model.gaitPeriod,proneSourceFrame:down.sequence[settled]};
  const motionHash=await assets.sourceHash('assets/naiwa/motion.json');
  // Only cache misses request encoded texture data, with shared in-flight reads.
  const atlasReads=new Map(),programs=new Map(),wardrobeDemand=new Map();
