@@ -3,6 +3,18 @@
 const EPS=1e-7;
 const mod=(v,t)=>((v%t)+t)%t;
 const lerp=(a,b,u)=>a+(b-a)*u;
+export function learnedDispositions(rows){
+ const aggregate={motion:0,elapsed:0,contact:0,visible:0,novel:0,visits:0,energy:0,cycles:0};
+ for(const row of Object.values(rows))for(const key of Object.keys(aggregate))aggregate[key]+=row[key]??0;
+ const ratio=(row,a,b)=>(1+(row[a]??0))/(2+(row[b]??0));
+ const neutral={energy:ratio(aggregate,'energy','cycles'),activity:0,social:0,curiosity:1};
+ const result=new Map([[null,neutral]]);
+ for(const [id,row] of Object.entries(rows)){
+  const difference=(a,b)=>ratio(row,a,b)-ratio(aggregate,a,b);
+  result.set(id,{energy:ratio(row,'energy','cycles'),activity:difference('motion','elapsed'),social:difference('contact','visible'),curiosity:Math.exp(difference('novel','visits'))});
+ }
+ return result;
+}
 const pAt=(s,t)=>[lerp(s.x0,s.x1,(t-s.a)/(s.b-s.a)),lerp(s.y0,s.y1,(t-s.a)/(s.b-s.a))];
 export function radiusOf(clips,unit){
  return Math.max(...Object.values(clips).map(c=>Math.hypot(Math.max(Math.abs(c.x),Math.abs(c.x+c.w)),Math.max(Math.abs(c.y),Math.abs(c.y+c.h)))))/unit;
@@ -117,13 +129,14 @@ function contact(a,b,policy){
  if(d>=reach)return null;
  return {d,weight:Math.max(0,Math.min(1,1-(d-limit)/(reach-limit))),exchange:policy.idle.has(a.clip)&&policy.idle.has(b.clip)};
 }
-const socialFactor=(name,policy)=>Math.exp((policy.surfaceActivity.get(name)??policy.activity.rank)-.5);
+const socialFactor=(name,policy)=>Math.exp((policy.surfaceActivity.get(name)??policy.activity.rank)-.5+(policy.surfaceSocial.get(name)??.5)-.5);
+const pairFactor=(a,b,policy)=>Math.exp((policy.dispositions.get(a)?.social??0)+(policy.dispositions.get(b)?.social??0));
 const exchangeLengths=(a,b,policy)=>{const A=policy.minGesture.get(a.clip)??Infinity,B=policy.minGesture.get(b.clip)??Infinity;return [Math.min(A,B),A+B];};
-function compare(A,B,policy){
+function compare(A,B,policy,relationship=1){
  let social=0,exchange=0,shared=0;const encounters=[];
  for(const [surface,as] of A){
   const bs=B.get(surface);if(!bs)continue;
-  const factor=socialFactor(surface,policy);
+  const factor=socialFactor(surface,policy)*relationship;
   let i=0,j=0;
   while(i<as.length&&j<bs.length){
    const a=as[i],b=bs[j],lo=Math.max(a.a,b.a),hi=Math.min(a.b,b.b);
@@ -193,7 +206,7 @@ function feasiblePhaseCells(route,members,total,radius,policy,indices,repulsion)
   if(b<=total)forbidden.push([a,b]);else forbidden.push([a,total],[0,b-total]);
  };
  for(const [name,as] of own){
-  const factor=socialFactor(name,policy),index=indices.get(name),prior=repulsion*(1-members.reduce((n,m)=>n+(m.initial?1/(1+Math.abs(index-m.initial.index)):0),0));
+  const surfaceFactor=socialFactor(name,policy),index=indices.get(name),prior=repulsion*(1-members.reduce((n,m)=>n+(m.initial?1/(1+Math.abs(index-m.initial.index)):0),0));
   for(const a of as){
    const center=visibleSpan(a,true);if(!center)continue;
    events.push(...center);
@@ -203,6 +216,7 @@ function feasiblePhaseCells(route,members,total,radius,policy,indices,repulsion)
   rank++;
   for(const member of members){
    const bs=member.reservations.get(name);if(!bs)continue;
+   const factor=surfaceFactor*pairFactor(route.identity,member.identity,policy);
    for(const a of as)for(const b of bs){
     // Shared visible time is piecewise linear in the phase even when
     // the spatial trajectories are disjoint.
@@ -335,11 +349,12 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
   };
   for(const route of candidates()){
   if(route!==preferred)closeRoute(route,total,clips,policy);
+  route.identity=identity;
   const evaluate=phase=>{
    const r=reservations(route,phase,total,radius,policy);
    let social=0,exchange=0,shared=0;
    for(const member of members){
-    const c=compare(r,member.reservations,policy);
+    const c=compare(r,member.reservations,policy,pairFactor(identity,member.identity,policy));
     if(!c)return null;
     social+=c.social;exchange+=c.exchange;shared+=c.shared;
    }
@@ -426,10 +441,11 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
  // Exposure belongs to individuals and their pair relation, not to the
  // whole population. Reciprocal responses favor comparable motion energy.
  const individual=new Map(),relations=new Map();
- const memory=policy.memory,active=new Set(members.map(m=>m.identity));
+ const memory=policy.memory;
  const baseline=memory.baseline;
- const copy=(rows,predicate)=>Object.fromEntries(Object.entries(rows).filter(([id])=>predicate(id)).map(([id,values])=>[id,{...values}]));
- const next={individual:copy(baseline.individual,id=>active.has(id)),pairs:copy(baseline.pairs,id=>id.split('|').every(x=>active.has(x))),visits:copy(baseline.visits,id=>active.has(id))};
+ // A temporarily absent explorer retains its decayed identity history.
+ const copy=rows=>Object.fromEntries(Object.entries(rows).map(([id,values])=>[id,{...values}]));
+ const next={individual:copy(baseline.individual),pairs:copy(baseline.pairs),visits:copy(baseline.visits),traits:copy(baseline.traits)};
  const pairIdentity=(a,b)=>[a.identity,b.identity].sort().join('|');
  for(const member of members){const seen=new Set(member.plan.filter(s=>s.segments.length).flatMap(s=>policy.habitatKeys.get(s.name)));const visits=next.visits[member.identity]??={};for(const key of seen)visits[key]=(visits[key]||0)+1;}
  const record=(rows,id,key)=>{const values=rows[id]??={};values[key]=(values[key]||0)+1;};
@@ -456,7 +472,8 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
    const coherence=reply?Math.min(g.activity,reply.activity)/Math.max(g.activity,reply.activity):1;
    const rank=policy.surfaceActivity.get(slot.surface.name)??policy.activity.rank;
    const expression=Math.exp((rank-(1-rank))*g.activity/policy.activityScale);
-   const weight=g.activity*g.duration*coherence*expression/(1+exposure);
+   const temperament=policy.dispositions.get(slot.member.identity)??policy.dispositions.get(null);
+   const weight=g.activity*g.duration*coherence*expression*Math.exp(temperament.activity*g.activity/policy.activityScale)/(1+exposure)**temperament.curiosity;
    const score=Math.log(weight)-Math.log(-Math.log(Math.max(Number.EPSILON,random())));
    if(score>best){best=score;chosen=g;}
   }
@@ -521,5 +538,19 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
   surface.segments=out;
  }
  for(const member of members)member.reservations=reservations(member,member.phase,total,radius,policy);
- return {duration:total,members,socialSeconds,radius,encounters,reactions,idle:{before:idleBefore,after:idleAfter,filled,proneBefore,proneAfter},memory:{...memory,next},distribution:occupancy(members,total),relationships:[...relations].map(([pair,use])=>({actors:pair.split('|').map(Number),gestures:use.size,interactions:[...use.values()].reduce((a,b)=>a+b,0)}))};
+ // Summarize the final animation, not speculative route alternatives.
+ const contactByActor=new Map();
+ for(const e of encounters)for(const id of e.actors)contactByActor.set(id,(contactByActor.get(id)||0)+e.duration);
+ for(const member of members){
+  const row=next.traits[member.identity]??={},history=baseline.visits[member.identity]??{};
+  const seen=new Set(),segments=member.plan.flatMap(p=>{if(p.segments.length)for(const key of policy.habitatKeys.get(p.name))seen.add(key);return p.segments;});
+  const gait=policy.gaitPeriod;
+  let elapsed=0,motion=0;
+  for(const v of segments){elapsed+=v.duration;motion+=v.duration*(v.from.x!==v.to.x||v.from.y!==v.to.y?1:policy.clipActivity.get(v.clip));}
+  const visible=[...member.reservations.values()].flat().reduce((n,v)=>n+(v.visible?v.visible[1]-v.visible[0]:0),0);
+  const stats={motion:motion/gait,elapsed:elapsed/gait,contact:Math.min(visible,contactByActor.get(member.id)||0)/gait,visible:visible/gait,novel:[...seen].reduce((sum,key)=>sum+1/(1+(history[key]||0)),0),visits:seen.size,energy:elapsed?1-motion/elapsed:.5,cycles:1};
+  for(const [key,value] of Object.entries(stats))row[key]=(row[key]||0)+value;
+ }
+ const learned=learnedDispositions(next.traits);
+ return {duration:total,dispositions:policy.dispositions,learned,members,socialSeconds,radius,encounters,reactions,idle:{before:idleBefore,after:idleAfter,filled,proneBefore,proneAfter},memory:{...memory,next},distribution:occupancy(members,total),relationships:[...relations].map(([pair,use])=>({actors:pair.split('|').map(Number),gestures:use.size,interactions:[...use.values()].reduce((a,b)=>a+b,0)}))};
 }

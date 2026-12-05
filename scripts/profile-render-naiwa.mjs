@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {hash} from './profile-platform-utils.mjs';
 import {fmt,svg as makeSvg} from './profile-render-primitives.mjs';
 import {PROFILE_SECTIONS} from './profile-sections.mjs';
-import {scheduleColony,radiusOf,visualFacing} from './profile-naiwa-planner.mjs';
+import {scheduleColony,radiusOf,visualFacing,learnedDispositions} from './profile-naiwa-planner.mjs';
 import {PROFILE_FRAME_STYLE,PROFILE_TYPOGRAPHY,PROFILE_NATIVE_LAYOUT} from './profile-visual-contracts.mjs';
 
 // A compile-time world for GitHub's independent, sandboxed SVG image documents.
@@ -417,12 +417,15 @@ function activityContext(snapshot){
   ['TopicEntered','about']
  ]);
  const observations=new Map(PROFILE_SECTIONS.map(s=>[s.id,new Map()]));
+ const sharedEvents=new Map(),sharedByRepository=new Map();
+ const isShared=e=>e.type==='ReleasePublished'||e.type==='ExternalPRMerged';
  for(const event of snapshot.platform.events){
   const channel=ownership.get(event.type);
   if(!channel)continue;
   const day=(event.dateKind==='occurred'?event.occurredAt:event.observedAt).slice(0,10);
   if(day>=asOf)continue;
   const series=observations.get(channel);series.set(day,(series.get(day)||0)+1);
+  if(isShared(event))sharedEvents.set(day,(sharedEvents.get(day)||0)+1);
  }
  const eventSignal=series=>{
   const values=completed.map(([day])=>series.get(day)||0);
@@ -456,6 +459,10 @@ function activityContext(snapshot){
   if(day>=asOf)continue;
   if(!repositoryEvents.has(id))repositoryEvents.set(id,new Map());
   const series=repositoryEvents.get(id);series.set(day,(series.get(day)||0)+1);
+  if(isShared(event)){
+   if(!sharedByRepository.has(id))sharedByRepository.set(id,new Map());
+   const shared=sharedByRepository.get(id);shared.set(day,(shared.get(day)||0)+1);
+  }
  }
  const repositorySignals={};
  for(const [id,series] of repositoryEvents){
@@ -465,6 +472,7 @@ function activityContext(snapshot){
   if(weight)repositories[id]=(prior*repositories[id]+signal.evidence*signal.rank)/weight;
   repositoryEvidence[id]=weight;
  }
+ const shared={global:eventSignal(sharedEvents),repositories:Object.fromEntries([...sharedByRepository].map(([id,series])=>[id,eventSignal(series)]))};
  const links={};
  for(const e of snapshot.platform.projectGraph.edges){
   const a=repos.get(e.source),b=repos.get(e.target);
@@ -490,7 +498,7 @@ function activityContext(snapshot){
   evolution:palette(own.map(v=>[languageColors[v.language],repositories[v.fullName.toLowerCase()]])),
   about:palette(languages)
  };
- return {...global,asOf,sections,repositories,repositorySources,repositoryEvidence,repositorySignals,links,palettes};
+ return {...global,asOf,sections,repositories,repositorySources,repositoryEvidence,repositorySignals,shared,links,palettes};
 }
 // A native card's existing GitHub URL identifies its repository. Never
 // infer a repository from display text or locale-specific labels.
@@ -508,7 +516,10 @@ function surfaceActivity(entry,markup,context,byName){
   const weight=(context.repositoryEvidence[id]??0)/refs.size;
   weighted+=context.repositories[id]*weight;evidence+=weight;
  }
- return {section:entry.territory,repositories:[...refs].sort(),rank:weighted/evidence,evidence:evidence-1};
+ const common=context.shared.global;
+ let social=common.rank,sharedEvidence=1;
+ for(const id of refs){const signal=context.shared.repositories[id];if(!signal)continue;const weight=signal.evidence/refs.size;social+=signal.rank*weight;sharedEvidence+=weight;}
+ return {section:entry.territory,repositories:[...refs].sort(),rank:weighted/evidence,evidence:evidence-1,sharedRank:social/sharedEvidence,sharedEvidence:sharedEvidence-1};
 }
 
 // Relation weights are the profile's existing graph, with identity self-links.
@@ -544,18 +555,19 @@ function explorerIdentities(sets,activity){
 // reuses its baseline; a repeated workflow cannot compound simulated history.
 function priorMemory(previous,activity){
  const date=activity.asOf;
- if(!previous||previous.date>date)return {date,baseline:{individual:{},pairs:{},visits:{}}};
- if(previous.date===date)return {date,baseline:{...previous.baseline,visits:previous.baseline.visits??{}}};
+ if(!previous||previous.date>date)return {date,baseline:{individual:{},pairs:{},visits:{},traits:{}}};
+ if(previous.date===date)return {date,baseline:{...previous.baseline,traits:previous.baseline.traits??{}}};
  const days=(Date.parse(date)-Date.parse(previous.date))/86400000;
  const retention=Math.exp(-days*activity.cadence);
  const decay=rows=>Object.fromEntries(Object.entries(rows).map(([id,values])=>[id,Object.fromEntries(Object.entries(values).map(([key,n])=>[key,n*retention]))]));
- return {date,baseline:{individual:decay(previous.next.individual),pairs:decay(previous.next.pairs),visits:decay(previous.next.visits??{})}};
+ return {date,baseline:{individual:decay(previous.next.individual),pairs:decay(previous.next.pairs),visits:decay(previous.next.visits??{}),traits:decay(previous.next.traits??{})}};
 }
-function behavior(random,model,role){
+function behavior(random,model,identity){
+ const disposition=model.dispositions.get(identity)??model.dispositions.get(null);
  // Measure actual played clips, rather than treating all stationary
  // gestures as recovery or counting overlapping action bundles separately.
  const time=new Map(),nameOf=v=>typeof v==='string'?v:v.clip;
- let energy=random(),last=null;
+ let energy=(disposition.energy*(model.priorTraits[identity]?.cycles??0)+random())/(1+(model.priorTraits[identity]?.cycles??0)),last=null;
  const update=(seconds,clip,moving)=>{
   const effort=moving?1:Math.min(1,model.stats.get(clip).activity/model.activityScale);
   const target=1-effort,decay=Math.exp(-seconds/model.restTime);
@@ -574,10 +586,10 @@ function behavior(random,model,role){
      const name=nameOf(v);
      return sum+model.stats.get(name).activity*((time.get(name)||0)+(pending.get(name)||0));
     },0)/dose:0;
-    const novelty=1/(1+exposure);
+    const novelty=(1+exposure)**(-disposition.curiosity);
     const continuity=last===null?1:1/(1+Math.abs(g.activity-last.activity)/model.activityScale);
     const rank=surface.activity.rank;
-    const expression=Math.exp((2*rank-1)*g.activity/model.activityScale);
+    const expression=Math.exp((2*rank-1+disposition.activity)*g.activity/model.activityScale);
     return novelty*continuity*expression/(fatigue*(1+g.seam/model.graph.tolerance));
    },random);
    if(!candidate)break;
@@ -611,12 +623,12 @@ function circuit(plan,gapDuration,random,model,meetings){
  }
  return stages;
 }
-function buildTimeline(surfaces,gapDuration,clips,random,hub,model,{startPhase,minDuration=0,meetings=new Map(),residentHome=null}={}){
+function buildTimeline(surfaces,gapDuration,clips,random,hub,model,{startPhase,minDuration=0,meetings=new Map(),residentHome=null,identity=residentHome?.role}={}){
  let clock=0,perches=0;const portals=[];
  const speed=model.bodySpeed,rest=model.restTime;
  const index=new Map(surfaces.map(s=>[s.name,{...s,segments:[]}]));
  const plan=[...index.values()],walkPlan=surfaces.map(s=>index.get(s.name));
- const agent=behavior(random,model,residentHome?.role);
+ const agent=behavior(random,model,identity);
  const add=(s,clip,from,to,duration,loop=false,reverse=false)=>{
   if(duration<=0)return;
   s.segments.push({clip,from,to,at:clock,duration,loop,reverse});clock+=duration;
@@ -1217,6 +1229,8 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
    // without-replacement race against the source-derived exploration time,
    // not a hard count quota. All remain eligible for shared/local visits.
    const memory=priorMemory(history.get(file+'|'+viewport+'|'+theme),model.activity);
+   model.dispositions=learnedDispositions(memory.baseline.traits);model.priorTraits=memory.baseline.traits;
+   const disposition=id=>model.dispositions.get(id)??model.dispositions.get(null);
    const primary=surfaces.filter(s=>s.entry.primary&&!s.home);
    const optional=surfaces.filter(s=>!s.entry.primary&&!s.home);
    const accumulated=s=>Object.values(memory.baseline.visits).reduce((sum,visits)=>sum+exposure(visits,s),0);
@@ -1238,7 +1252,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
     const remaining=new Set(items),route=[];
     while(remaining.size){
      const previous=route.at(-1);
-     const next=weightedChoice([...remaining],v=>interest(v,previous,model.activity)*(previous?Math.exp(-gapDuration(previous.entry,v.entry)/model.restTime):1)/(1+exposure(visitsFor(actor),v)),stream);
+     const next=weightedChoice([...remaining],v=>interest(v,previous,model.activity)*(previous?Math.exp(-gapDuration(previous.entry,v.entry)/model.restTime):1)/(1+exposure(visitsFor(actor),v))**disposition(actor).curiosity,stream);
      route.push(next);remaining.delete(next);
     }
     return route;
@@ -1254,7 +1268,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
      const options=domain.filter(s=>s!==previous);
      if(!options.length)break;
      if(resident&&walk.length)options.push(start);
-     const next=weightedChoice(options,s=>s===start&&resident?elapsed/(horizon+model.restTime):interest(s,previous,model.activity)*Math.exp(-gapDuration(previous.entry,s.entry)/model.restTime)/(1+(visits.get(s)||0)+exposure(visitsFor(actor),s)),stream);
+     const next=weightedChoice(options,s=>s===start&&resident?elapsed/(horizon+model.restTime):interest(s,previous,model.activity)*Math.exp(-gapDuration(previous.entry,s.entry)/model.restTime)/(1+(visits.get(s)||0)+exposure(visitsFor(actor),s))**disposition(actor).curiosity,stream);
      if(next===start&&resident)break;
      const cost=work.get(next)+gapDuration(previous.entry,next.entry)+model.socialDwell;
      if(walk.length&&elapsed+cost>horizon)break;
@@ -1281,7 +1295,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
      if(!costs.length)continue;
      const min=Math.min(...costs),potential=Math.log1p(socialActions.length);
      const related=walk.reduce((sum,s)=>sum+affinity(s,candidate,model.activity),0)/Math.max(1,walk.length);
-     const weight=potential*visibilityPrior(candidate)*Math.exp(candidate.activity.rank-.5+related-min/(interactionTime+model.restTime))/(history.get(candidate)*(1+exposure(visitsFor(actor),candidate)));
+     const weight=potential*visibilityPrior(candidate)*Math.exp(candidate.activity.sharedRank-.5+candidate.activity.rank-.5+related+disposition(actor).social-min/(interactionTime+model.restTime+workload/Math.max(1,walk.length)))/(history.get(candidate)*(1+exposure(visitsFor(actor),candidate))**disposition(actor).curiosity);
      candidates.push({candidate,costs,min,weight});
     }
     return {candidates,stop:{weight:workload/(interactionTime+model.restTime)}};
@@ -1335,8 +1349,8 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
      const sites=meetingSites.get(s.name),count=slotCounts.get(s.name)||0;
      meetings.set(s.name,sites[count%sites.length]);slotCounts.set(s.name,count+1);
     }
-    const base=buildTimeline(primary,gapDuration,manifest.clips,randomStream(seed+'|'+id+'|base'),hub,model,{meetings});
-    const preferred=walk.length===primary.length?base:buildTimeline(walk,gapDuration,manifest.clips,randomStream(seed+'|'+id+'|visit'),hub,model,{meetings});
+    const base=buildTimeline(primary,gapDuration,manifest.clips,randomStream(seed+'|'+id+'|base'),hub,model,{meetings,identity:actor});
+    const preferred=walk.length===primary.length?base:buildTimeline(walk,gapDuration,manifest.clips,randomStream(seed+'|'+id+'|visit'),hub,model,{meetings,identity:actor});
     // Infeasible routes are repaired rather than losing an explorer.
     // Each shorter open route uses its off-canvas seam for unused time.
     const repairs=function*(members,total){
@@ -1348,11 +1362,11 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
      const local=[...primary].sort((a,b)=>(load.get(a.name)||0)-(load.get(b.name)||0));
      const others=surfaces.filter(s=>!s.home&&!primary.includes(s)).sort((a,b)=>(load.get(a.name)||0)-(load.get(b.name)||0));
      for(let n=local.length;n>0;n--){
-      const route=buildTimeline(local.slice(0,n),gapDuration,manifest.clips,randomStream(seed+'|'+id+'|repair|'+n),new Map(),model);
+      const route=buildTimeline(local.slice(0,n),gapDuration,manifest.clips,randomStream(seed+'|'+id+'|repair|'+n),new Map(),model,{identity:actor});
       if(route.duration<=total)yield {...route,offscreenSlack:true};
      }
      for(const surface of others){
-      const route=buildTimeline([surface],gapDuration,manifest.clips,randomStream(seed+'|'+id+'|repair|'+surface.entry.at),new Map(),model);
+      const route=buildTimeline([surface],gapDuration,manifest.clips,randomStream(seed+'|'+id+'|repair|'+surface.entry.at),new Map(),model,{identity:actor});
       if(route.duration<=total)yield {...route,offscreenSlack:true};
      }
     };
@@ -1368,7 +1382,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
     return buildTimeline([{...home,region}],gapDuration,manifest.clips,stream,hub,model,{startPhase:0,minDuration:horizon,residentHome:home});
    });
    routes.unshift(...residents);
-   const scheduled=scheduleColony(routes,manifest.clips,manifest.unit,random,{...dynamics,memory,surfaceActivity:new Map(surfaces.map(s=>[s.name,s.activity.rank])),habitatKeys:new Map(surfaces.map(s=>[s.name,habitatKeys(s)]))},surfaces,model.graph.social);
+   const scheduled=scheduleColony(routes,manifest.clips,manifest.unit,random,{...dynamics,memory,dispositions:model.dispositions,clipActivity:new Map([...model.stats].map(([name,v])=>[name,Math.min(1,v.activity/model.activityScale)])),surfaceSocial:new Map(surfaces.map(s=>[s.name,s.activity.sharedRank])),surfaceActivity:new Map(surfaces.map(s=>[s.name,s.activity.rank])),habitatKeys:new Map(surfaces.map(s=>[s.name,habitatKeys(s)]))},surfaces,model.graph.social);
    colony={...scheduled,names:surfaces.map(s=>s.name),demography,target,meetingSiteCount:meetingSites.size,gatheringCapacities:[...meetingSites.values()].map(s=>s.length),sharedDestinations:hub.size};
    colonyCache.set(planKey,colony);
    }
@@ -1396,7 +1410,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
     const used=actorClips(actors);
     jobs.push({name,input:hash(JSON.stringify([naiwaSignature,s.input,manifest.unit,motionHash,appearanceHash,used.map(n=>[n,manifest.clips[n]]),actors,duration,textureLinks])),render:async()=>overlay(s.svg,s,actors,duration,manifest,atlas,theme,motion,programs,Object.keys(textureLinks).length?resolveWardrobe(textureLinks,await wardrobe()):{})});
    }
-   worlds.push({file,viewport,theme,eligible,graph,activeSurfaces:surfaces.length,visitedSurfaces:actorsBySurface.size,surfaceTopology:surfaces.map(s=>({id:nodeId(s.entry),file:s.name,transport:s.entry.transport,source:s.entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme)?.name??null,label:s.entry.label??null,territory:s.territory,role:s.role,visited:actorsBySurface.has(s.name),activity:s.activity,depth:s.entry.depth,dimensions:[s.w,s.h],size:s.size,displayBodyPixels:policy.readingPixels[viewport],texturePixelNeed:policy.readingPixels[viewport]*naiAppearance.raster.devicePixelRatio/manifest.unit,ledge:s.ledge})),demography:{expected:demography.expected,residents:demography.resident,explorers:demography.explorers,probabilities:demography.probabilities},meetingSites:meetingSiteCount,gatheringCapacities,sharedDestinations,target,population:members.length,duration:precision(duration),socialScore:precision(socialSeconds),encounters,reactions,relationships:colony.relationships,idle:colony.idle,memory:colony.memory,radius,distribution,members:members.map(a=>({id:a.id,identity:a.identity,anchored:a.startPhase!==undefined,role:a.role,home:a.home,duration:precision(duration),phase:precision(a.phase),start:a.start,perches:a.perches,speed:a.speed,rest:a.rest,route:a.plan.map(p=>p.name),portals:a.portals})),perches:members.reduce((n,v)=>n+v.perches,0),surfaces:all});
+   worlds.push({file,viewport,theme,eligible,graph,activeSurfaces:surfaces.length,visitedSurfaces:actorsBySurface.size,surfaceTopology:surfaces.map(s=>({id:nodeId(s.entry),file:s.name,transport:s.entry.transport,source:s.entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme)?.name??null,label:s.entry.label??null,territory:s.territory,role:s.role,visited:actorsBySurface.has(s.name),activity:s.activity,depth:s.entry.depth,dimensions:[s.w,s.h],size:s.size,displayBodyPixels:policy.readingPixels[viewport],texturePixelNeed:policy.readingPixels[viewport]*naiAppearance.raster.devicePixelRatio/manifest.unit,ledge:s.ledge})),demography:{expected:demography.expected,residents:demography.resident,explorers:demography.explorers,probabilities:demography.probabilities},meetingSites:meetingSiteCount,gatheringCapacities,sharedDestinations,target,population:members.length,duration:precision(duration),socialScore:precision(socialSeconds),encounters,reactions,relationships:colony.relationships,idle:colony.idle,memory:colony.memory,radius,distribution,members:members.map(a=>({id:a.id,identity:a.identity,disposition:colony.dispositions.get(a.identity)??colony.dispositions.get(null),learned:colony.learned.get(a.identity),anchored:a.startPhase!==undefined,role:a.role,home:a.home,duration:precision(duration),phase:precision(a.phase),start:a.start,perches:a.perches,speed:a.speed,rest:a.rest,route:a.plan.map(p=>p.name),portals:a.portals})),perches:members.reduce((n,v)=>n+v.perches,0),surfaces:all});
 
   }
   let cursor=0;const parts=[];

@@ -266,10 +266,19 @@ def shape_field(s,u,t,front):
 
 def pattern_color(base,patterns,u,t):
     value=np.broadcast_to(np.asarray(base,np.float32),(*u.shape,3)).copy()
+    if not patterns:return value
+    ux,uy=grad(u);tx,ty=grad(t)
+    def stripe(v,footprint,width):
+        span=np.maximum(footprint,np.sqrt(np.finfo(np.float32).eps))
+        def integral(x):
+            whole=np.floor(x)
+            return whole*(2*width)+np.clip(x-whole,0,2*width)
+        center=v+width
+        return np.clip((integral(center+span*.5)-integral(center-span*.5))/span,0,1)
     for p in patterns:
         fu,fv=p['frequency'];w=p['width']
-        pu=1-smooth(w*.65,w*1.35,np.abs((u*fu+.5)%1-.5))
-        pv=1-smooth(w*.65,w*1.35,np.abs((t*fv+.5)%1-.5))
+        pu=stripe(u*fu,fu*(np.abs(ux)+np.abs(uy)),w)
+        pv=stripe(t*fv,fv*(np.abs(tx)+np.abs(ty)),w)
         if p['type']=='plaid':
             value=mix(value,p['colors'][0],pu*p['strength'][0])
             value=mix(value,p['colors'][1],pv*p['strength'][1])
@@ -421,6 +430,7 @@ def dress(im,role,pose,palette,density,observed):
         if mount=='garment' and garment is not None:coverage*=garment
         sleeve=np.zeros_like(alpha)
         cuff=np.zeros_like(alpha)
+        sleeve_u,sleeve_t=material_u,t
         if wrap and layer.get('sleeveLength',0):
             # The shoulder seam is the proximal lateral part of the
             # actual cut. Extend onto connected native upper-arm pixels
@@ -429,7 +439,7 @@ def dress(im,role,pose,palette,density,observed):
             a,b=layer['shape']['t']
             roots=(coverage>.5)&(np.abs(material_u)>.5)&(t<a+(b-a)/3)
             if roots.any():
-                distance=cv2.distanceTransform((~roots).astype(np.uint8),cv2.DIST_L2,5)
+                distance,labels=cv2.distanceTransformWithLabels((~roots).astype(np.uint8),cv2.DIST_L2,5,labelType=cv2.DIST_LABEL_PIXEL)
                 length=scale*layer['sleeveLength']
                 # Stay on the shoulder-side surface; the head and distal
                 # paws never inherit the cut merely by projection overlap.
@@ -443,6 +453,19 @@ def dress(im,role,pose,palette,density,observed):
                 sleeve=reach*attached*alpha*observed['headGuard']*occlusion*visibility
                 coverage=np.maximum(coverage,sleeve)
                 cuff=np.exp(-((distance-length)/(max(.5,scale*m['thickness'])))**2)*sleeve
+                # A sleeve inherits the shoulder seam's material chart.
+                # Extend the chart along the measured upper-arm displacement
+                # rather than extrapolate a narrow torso cross-section.
+                ys,xs=np.nonzero(roots);count=int(labels.max())+1
+                lx=np.zeros(count,np.int32);ly=np.zeros(count,np.int32)
+                lx[labels[ys,xs]]=xs;ly[labels[ys,xs]]=ys
+                sy,sx=ly[labels],lx[labels]
+                ux0,uy0=grad(material_u);tx0,ty0=grad(t)
+                yy,xx=np.indices(alpha.shape,dtype=np.float32)
+                dx,dy=xx-sx,yy-sy
+                extension=sleeve*(1-antialias(cut))
+                sleeve_u=material_u+extension*(material_u[sy,sx]+ux0[sy,sx]*dx+uy0[sy,sx]*dy-material_u)
+                sleeve_t=t+extension*(t[sy,sx]+tx0[sy,sx]*dx+ty0[sy,sx]*dy-t)
         nominal=np.clip(cut*material_support*visibility,0,1)
         seed=coverage>.45
         if not seed.any():continue
@@ -463,12 +486,12 @@ def dress(im,role,pose,palette,density,observed):
             count=int(labels.max())+1
             lookup_x=np.zeros(count,np.int32);lookup_y=np.zeros(count,np.int32)
             lookup_x[labels[yy,xx]]=xx;lookup_y[labels[yy,xx]]=yy
-            shell=smooth(ease+thickness+.5,max(0.,ease+thickness-.5),outer)*(1-alpha)*visibility
+            shell=smooth(ease+thickness+.5,max(0.,ease+thickness-.5),outer)*(1-alpha)*visibility*observed['headGuard']
             coverage=np.maximum(coverage,shell)
             sy,sx=lookup_y[labels],lookup_x[labels]
             outside=(alpha<.5)&(shell>0)
-            U=np.where(outside,material_u[sy,sx],material_u)
-            T=np.where(outside,t[sy,sx],t)
+            U=np.where(outside,sleeve_u[sy,sx],sleeve_u)
+            T=np.where(outside,sleeve_t[sy,sx],sleeve_t)
             light=np.where(outside,lighting[sy,sx],lighting)
         else:
             outer=cv2.distanceTransform((~seed).astype(np.uint8),cv2.DIST_L2,5)
