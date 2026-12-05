@@ -309,7 +309,8 @@
             }
           ],
           "front": 0,
-          "wrap": true
+          "wrap": true,
+          "sleeveLength": 0.13
         },
         {
           "color": [
@@ -940,7 +941,8 @@
           "material": "tailored",
           "pattern": [],
           "front": 0,
-          "wrap": true
+          "wrap": true,
+          "sleeveLength": 0.15
         },
         {
           "color": [

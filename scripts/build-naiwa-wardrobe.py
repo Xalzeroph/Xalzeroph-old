@@ -299,7 +299,7 @@ def fitted_cross_section(u,t,skin,body):
     # Restrict the measurements to the anatomical torso, not the head or
     # distal limbs. Both sides retain their independently observed widths.
     eligible=skin&(body>.25)
-    if not eligible.any():return u,body
+    if not eligible.any():return u
     v=t[eligible];q=u[eligible]
     lower,upper=float(v.min()),float(v.max())
     bins=max(2,math.ceil((upper-lower)*unit))
@@ -312,12 +312,18 @@ def fitted_cross_section(u,t,skin,body):
     right=np.interp(centers,centers[valid],right[valid]).astype(np.float32)
     # Smooth the sampled contour in the native material grid, not over
     # animation time or across the foreground silhouette.
+    # Fit in the already bidirectionally registered high-density field.
+    # Suppress silhouette sampling noise over the measured longitudinal
+    # pixel footprint; retain the native body width variation.
+    dux,duy=grad(t)
+    footprint=float(np.median(np.hypot(dux,duy)[eligible]))
+    sigma=max(1.,footprint*(bins-1)/max(upper-lower,1e-6))
     for edge in (left,right):
-        edge[:]=cv2.GaussianBlur(edge.reshape(1,-1),(0,0),1).ravel()
+        edge[:]=cv2.GaussianBlur(edge.reshape(1,-1),(0,0),sigma).ravel()
     l=np.interp(t,centers,left);r=np.interp(t,centers,right)
     middle=(l+r)*.5;half=np.maximum((r-l)*.5,1/unit)
     fitted=((u-middle)/half).astype(np.float32)
-    return fitted,body
+    return fitted
 
 def surface(im,pose,density):
     # Geometry, native shading and foreground segmentation are a shared
@@ -329,7 +335,12 @@ def surface(im,pose,density):
     u,t,support=np.moveaxis(field,-1,0)
     support=np.clip(support,0,1)
     skin=alpha>.5
-    fitted,body=fitted_cross_section(u,t,skin,support)
+    body=support.copy()
+    fitted=fitted_cross_section(u,t,skin,body)
+    yy,xx=np.indices(alpha.shape,dtype=np.float32)
+    head=(pose['head']+.5)*density-.5
+    headRadius=max(1.,pose['radius']*density)
+    headGuard=smooth(.9,1.45,np.hypot(xx-head[0],yy-head[1])/headRadius)
     # A source-guided watershed separates thick torso from thin extremities.
     # Markers come from the measured body field and distance ridges, never
     # from the clip name or the role. Its boundaries follow native shading.
@@ -374,7 +385,7 @@ def surface(im,pose,density):
     # The source illumination supplies the local light direction.
     direction=np.array([float(lightX[core].mean()),float(lightY[core].mean())]) if core.any() else np.zeros(2)
     direction/=max(float(np.linalg.norm(direction)),1e-6)
-    return dict(native=native,alpha=alpha,u=u,t=t,support=support,occlusion=occlusion,fitted=fitted,body=body,
+    return dict(native=native,alpha=alpha,u=u,t=t,support=support,occlusion=occlusion,fitted=fitted,body=body,headGuard=headGuard,
         scale=scale,lighting=lighting,direction=direction,compression=compression,
         ux=ux,uy=uy,stretch=stretch)
 
@@ -408,6 +419,30 @@ def dress(im,role,pose,palette,density,observed):
             return smooth(-.5,.5,(field-.5)/np.maximum(np.hypot(gx,gy),np.finfo(np.float32).eps))
         coverage=antialias(cut)*antialias(material_support)*occlusion*alpha*visibility
         if mount=='garment' and garment is not None:coverage*=garment
+        sleeve=np.zeros_like(alpha)
+        cuff=np.zeros_like(alpha)
+        if wrap and layer.get('sleeveLength',0):
+            # The shoulder seam is the proximal lateral part of the
+            # actual cut. Extend onto connected native upper-arm pixels
+            # in physical image coordinates, rather than stamping a sleeve
+            # at a predefined animation-specific angle.
+            a,b=layer['shape']['t']
+            roots=(coverage>.5)&(np.abs(material_u)>.5)&(t<a+(b-a)/3)
+            if roots.any():
+                distance=cv2.distanceTransform((~roots).astype(np.uint8),cv2.DIST_L2,5)
+                length=scale*layer['sleeveLength']
+                # Stay on the shoulder-side surface; the head and distal
+                # paws never inherit the cut merely by projection overlap.
+                reach=smooth(length+.5,max(0.,length-.5),distance)
+                connected=(reach>.5)&(alpha>.5)&(observed['headGuard']>.5)
+                n,components=cv2.connectedComponents(connected.astype(np.uint8),connectivity=8)
+                touching=np.zeros(n,dtype=bool)
+                touching[components[roots&connected]]=True
+                touching[0]=False
+                attached=touching[components]
+                sleeve=reach*attached*alpha*observed['headGuard']*occlusion*visibility
+                coverage=np.maximum(coverage,sleeve)
+                cuff=np.exp(-((distance-length)/(max(.5,scale*m['thickness'])))**2)*sleeve
         nominal=np.clip(cut*material_support*visibility,0,1)
         seed=coverage>.45
         if not seed.any():continue
@@ -459,7 +494,7 @@ def dress(im,role,pose,palette,density,observed):
         diffuse=(1-.37*(gx*direction[0]+gy*direction[1]))/normal
         gloss=np.maximum(0,1/normal)**(2+8*m['roughness'])
         seam=np.exp(-np.maximum(inside-0.5,0)/max(thickness*.65,.5))*seed
-        hem=np.exp(-((inside-thickness)/max(.5,thickness*.4))**2)*seed
+        hem=np.maximum(np.exp(-((inside-thickness)/max(.5,thickness*.4))**2)*seed,cuff)
         # Material-scale weave is stable in UV coordinates and attenuated
         # automatically when its local screen sampling would alias.
         frequency=m['weave']
@@ -474,7 +509,7 @@ def dress(im,role,pose,palette,density,observed):
             blur=lambda a:cv2.GaussianBlur(a,(0,0),max(.5,thickness))
             broad=blur(light*coverage)/np.maximum(blur(coverage),np.finfo(np.float32).eps)
             light=np.where(coverage>0,broad,light)
-        shade=np.clip(light*(.63+.37*diffuse)*(1+weave)-.13*seam+.045*hem,.22,1.55)
+        shade=np.clip(light*(.63+.37*diffuse)*(1+weave)-.13*seam+.075*hem,.22,1.55)
         cloth=np.clip(pigment*shade[...,None]+(m['sheen']*.12*gloss+.045*seam)[...,None],0,1)
         # The raised seam casts a contact shadow onto the body or underlying
         # fabric. The garment is composited as a volume, not as a skin decal.
