@@ -4,7 +4,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {hash} from './profile-platform-utils.mjs';
-import {fmt,units,svg as makeSvg} from './profile-render-primitives.mjs';
+import {fmt,svg as makeSvg} from './profile-render-primitives.mjs';
 import {PROFILE_SECTIONS} from './profile-sections.mjs';
 import {scheduleColony,radiusOf,visualFacing} from './profile-naiwa-planner.mjs';
 import {PROFILE_FRAME_STYLE,PROFILE_TYPOGRAPHY,PROFILE_NATIVE_LAYOUT} from './profile-visual-contracts.mjs';
@@ -75,20 +75,9 @@ function visibleSurfaces(markup,byName,seed){
   const match=e.variants?.[0]?.name.match(/^chapter-[^-]+-(.+?)-(?:desktop|mobile)-(?:dark|light)\.svg$/);
   if(match&&match[1]===e.territory)e.chapter=sections.get(e.territory);
  }
- const eligible=candidates.length;
- const random=randomStream(seed),selected=[];
- const pools=[...groups.values()].map(items=>shuffle(items,random));
- const visible=shuffle(pools.filter(items=>!items[0].depth),random);
- const folded=shuffle(pools.filter(items=>items[0].depth),random);
- // The existing fully rendered world sets the additional delivery capacity.
- // Cover visible spatial strata first; folded regions share a rotating slot.
- const quota=full.length;
- const reserve=folded.length&&visible.length<quota?Math.max(1,Math.floor(Math.sqrt(quota))):0;
- for(const pool of visible.slice(0,quota-reserve))selected.push(pool.pop());
- for(const pool of folded.slice(0,Math.min(reserve,quota-selected.length)))selected.push(pool.pop());
- const remaining=shuffle([...visible.flat(),...folded.flat()],random);
- selected.push(...remaining.slice(0,Math.max(0,quota-selected.length)));
- return {entries:[...full,...selected].sort((a,b)=>a.at-b.at),candidates,eligible};
+ // All semantic candidates are reachable. Actual delivery is derived only
+ // after routes have been scheduled; no habitat count or folded quota.
+ return {entries:candidates,candidates,eligible:candidates.length};
 }
 function projectedName(entry,file,viewport,theme,geometry){
  // A projection's intrinsic geometry is part of its public identity.
@@ -104,32 +93,10 @@ function projectSurface(entry,svg,viewport,envelope,unit,theme){
   const displayWidth=entry.transport==='full'?policy.readingWidth[viewport]:width?Number(width):entry.transport==='inline'?d.w:height?d.w*Number(height)/d.h:d.w;
   const size=d.w*pixels/displayWidth;
   if(entry.chapter){
-   // Chapter art is the layout authority. Choose the center-nearest
-   // resident anchor in the existing floor band; never resize the panel.
-   const {w,h}=d,scale=size/unit,F=PROFILE_FRAME_STYLE.chapter;
-   const half=envelope.halfWidth*scale,up=envelope.height*scale,down=envelope.bottom*scale;
-   const y=h-F.inset-down,lo=F.inset+half,hi=w-F.inset-half;
-   const occupied=[];
-   for(const m of svg.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/g)){
-    const attr=k=>m[1].match(new RegExp('\\b'+k+'="([^"]+)"'))?.[1];
-    const x=Number(attr('x')),baseline=Number(attr('y')),font=Number(attr('font-size'));
-    if(!Number.isFinite(x)||!Number.isFinite(baseline)||!font||baseline+font*.25<y-up||baseline-font>y+down)continue;
-    const width=Number(attr('textLength'))||units(m[2].replace(/<[^>]*>/g,''))*font;
-    const left=x-(attr('text-anchor')==='middle'?width/2:attr('text-anchor')==='end'?width:0);
-    occupied.push([left,left+width]);
-   }
-   // The largest existing orbital circle describes the semantic glyph.
-   // Other decorative dots must not displace the resident.
-   const circles=[...svg.matchAll(/<circle\b[^>]*\bcx="([^"]+)"[^>]*\bcy="([^"]+)"[^>]*\br="([^"]+)"/g)].map(m=>m.slice(1).map(Number));
-   const glyph=circles.reduce((a,b)=>!a||b[2]>a[2]?b:a,null);
-   if(glyph&&glyph[1]+glyph[2]>=y-up&&glyph[1]-glyph[2]<=y+down)occupied.push([glyph[0]-glyph[2],glyph[0]+glyph[2]]);
-   // For piecewise-linear intersection cost, an optimum lies at a
-   // contact breakpoint or the preferred center. No coordinate table.
-   const clamp=x=>Math.max(lo,Math.min(hi,x));
-   const candidates=[clamp(w/2),lo,hi,...occupied.flatMap(([a,b])=>[clamp(a-half),clamp(a+half),clamp(b-half),clamp(b+half)])];
-   const overlap=x=>occupied.reduce((sum,[a,b])=>sum+Math.max(0,Math.min(x+half,b)-Math.max(x-half,a)),0);
-   candidates.sort((a,b)=>overlap(a)-overlap(b)||Math.abs(a-w/2)-Math.abs(b-w/2));
-   return {svg,w,h,size,home:pose(candidates[0],y,0,1)};
+   // Authored dimensions and the existing central home are immutable.
+   // Content is background: text, glyphs and artwork never block movement.
+   const {w,h}=d,scale=size/unit;
+   return {svg,w,h,size,home:pose(w/2,h-PROFILE_FRAME_STYLE.chapter.inset-envelope.bottom*scale,0,1)};
   }
   if(entry.transport!=='inline')return {svg,...d,size};
   // Keep the established label canvas exactly as authored. The ledge is
@@ -165,44 +132,25 @@ function habitatGeometry(svg,w,h,size,envelope,unit,ledge){
  const floor=ledge??h-inset,scale=size/unit;
  const halfWidth=envelope.halfWidth*scale,height=envelope.height*scale,bottom=envelope.bottom*scale;
  const radius=(envelope.radius+.04)*size;
- const occupied=[];
- for(const m of (ledge===undefined?svg:'').matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/g)){
-  const attr=k=>m[1].match(new RegExp('\\b'+k+'="([^"]+)"'))?.[1];
-  const x=Number(attr('x')),y=Number(attr('y')),font=Number(attr('font-size'));
-  if(!Number.isFinite(x)||!Number.isFinite(y)||!font||y+font*.25<floor-height||y-font>floor)continue;
-  const width=Number(attr('textLength'))||units(m[2].replace(/<[^>]*>/g,''))*font;
-  const anchor=attr('text-anchor'),left=x-(anchor==='middle'?width/2:anchor==='end'?width:0);
-  occupied.push([left-halfWidth,left+width+halfWidth]);
- }
  const lo=inset+cut,hi=w-inset-cut;
- return {inset,cut,floor,halfWidth,height,bottom,radius,lo,hi,ledge,
-  left:Math.min(hi,...occupied.map(v=>v[0])),
-  right:Math.max(lo,...occupied.map(v=>v[1])),
-  empty:occupied.length===0};
+ return {inset,cut,floor,halfWidth,height,bottom,radius,lo,hi,ledge,ceiling:inset,framed:Boolean(frame)};
 }
 function floorRange(s,side,random){
- const {w,geometry:g}=s;
- // The hero foreground belongs to its always-visible resident; roamers use the side paths.
+ const {geometry:g}=s;
  if(s.role==='cosmos')return null;
- if(g.hi-g.lo<2*g.halfWidth)return null;
- if(g.empty){
-  const offset=Math.min((g.hi-g.lo)/2-g.halfWidth,g.radius*(1.08+.12*random()));
-  if(offset<=0)return null;
-  return {perch:w/2+(side==='right'?offset:-offset)};
- }
- const start=side==='right'?g.hi:g.lo,limit=side==='right'?g.right:g.left;
- const span=(start-limit)*(side==='right'?1:-1);
- if(span<g.halfWidth)return null;
- return {perch:start+(limit-start)*(.62+.24*random())};
+ const lo=g.lo+g.halfWidth,hi=g.hi-g.halfWidth;
+ if(hi<=lo)return null;
+ // Full connected floor. Both entrances can reach any point on it.
+ return {perch:lo+(hi-lo)*random()};
 }
-// Derive two reachable upright perches from text-free edge intervals.
+// Derive two reachable upright perches from the physical floor interval.
  // The minimum separation is the actual horizontal body envelope, not
  // the enclosing circle about the feet. Both approaches retain the layout.
 function gatheringSites(surface,reach){
  const {geometry:g}=surface;
  if(surface.role==='cosmos'||g.floor<g.height)return null;
  const h=g.halfWidth,minimum=2*h,maximum=minimum+reach;
- const left=[g.lo+h,g.empty?g.hi-h:g.left],right=[g.empty?g.lo+h:g.right,g.hi-h];
+ const left=[g.lo+h,g.hi-h],right=left;
  const options=[];
  for(const [a,b,sa,sb] of [[left,right,'left','right'],[left,left,'left','left'],[right,right,'right','right']]){
   if(a[1]<a[0]||b[1]<b[0])continue;
@@ -273,6 +221,18 @@ function directedRoute(surface,descending,random,meeting){
  const start=pose(x,descending?top:bottom,wallAngle,wallFace);
  let current=start;const nodes=[];
  const step=(kind,to)=>{nodes.push({kind,from:current,to});current=to;};
+ // A top rail is an actual authored structural edge. Traverse a local
+ // arc while inverted, with the native crawl pose (never stand upside down).
+ if(g.framed&&descending&&surface.role!=='cosmos'&&g.hi-g.lo>2*g.halfWidth&&h>=g.height){
+  const a=descending?-180:180,fx=descending?g.hi:g.lo;
+  const target=g.lo+g.halfWidth+(g.hi-g.lo-2*g.halfWidth)*random();
+  step('move',pose(x,g.ceiling+g.cut,wallAngle,wallFace));
+  step('corner',pose(fx,g.ceiling,a,descending?1:-1));
+  step('move',pose(target,g.ceiling,a,descending?1:-1));
+  step('corner',reversePose(current));
+  step('move',pose(fx,g.ceiling,a,descending?-1:1));
+  step('corner',pose(x,g.ceiling+g.cut,wallAngle,wallFace));
+ }
  const floor=meeting??(g.floor>=g.height?floorRange(surface,side,random):null);
  if(floor){
   const fx=descending?g.hi:g.lo,wy=g.floor-g.cut;
@@ -410,7 +370,10 @@ function motionModel(clips,motion,unit){
 // Grand-canonical binary occupancy: relative accessible phase-space
 // measure defines each potential habitat's occupation odds.
 function population(surfaces,random){
- const visible=surfaces.filter(s=>!s.entry.depth&&s.role!=='cosmos');
+ // Independent population measure: full-width authored panels define the
+ // visible world scale. Subdividing a table or adding a folded detail
+ // cannot mechanically create more frogs.
+ const visible=surfaces.filter(s=>s.entry.primary&&s.role!=='cosmos');
  const resident=surfaces.filter(s=>s.home).length;
  // A resident consumes local physical capacity, never the explorer budget.
  const probabilities=visible.map(s=>{
@@ -557,7 +520,10 @@ function affinity(a,b,context){
  for(const x of A)for(const y of B)sum+=x===y?1:context.links[x]?.[y]??0;
  return sum/(A.length*B.length);
 }
-const interest=(s,previous,context)=>Math.exp(s.activity.rank-.5+affinity(previous,s,context));
+// Each collapsed ancestor has a binary visibility state. Without reader
+// telemetry, the maximum-entropy visibility prior never forbids a visit.
+const visibilityPrior=s=>2**(-s.entry.depth);
+const interest=(s,previous,context)=>visibilityPrior(s)*Math.exp(s.activity.rank-.5+affinity(previous,s,context));
 // A semantic habitat is independent of render offset, locale text and theme.
 const habitatKeys=s=>s.activity.repositories.length?s.activity.repositories.map(id=>'repo:'+id):['section:'+(s.territory??'profile')];
 const exposure=(memory,s)=>habitatKeys(s).reduce((n,key)=>n+(memory?.[key]||0),0)/habitatKeys(s).length;
@@ -1227,7 +1193,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
     const role=entry.chapter?.id??(anchor?'cosmos':null);
     return {entry,name,viewport,theme,svg,w,h,size,ledge,home,role,territory:entry.territory,activity:surfaceActivity(entry,markup,model.activity,byName),input:v?byName.get(v.name).input:hash(svg),geometry:habitatGeometry(svg,w,h,size,envelope,manifest.unit,ledge)};
    }));
-   const seed=JSON.stringify([identity,viewport,file,surfaces.map(s=>[s.w,s.h])]);
+   const seed=JSON.stringify([identity,viewport,file,model.activity.asOf,surfaces.map(s=>[s.w,s.h])]);
    // Planning observes only registered geometry and the seed. Appearance
    // is applied after scheduling, so equivalent theme variants share one
    // colony computation without sharing their SVG image clocks.
@@ -1247,15 +1213,23 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
    };
    const work=new Map(surfaces.map(s=>[s,cost(s)]));
    const loads=Array(count).fill(0),sets=Array.from({length:count},()=>new Set());
-   // First cover every nonresident surface with one owner. These ownership
-   // sets are scheduling resources, not geographic boundaries. Later actors
-   // may visit earlier owners and the resident without losing coverage.
-   for(const surface of shuffle(surfaces.filter(s=>!s.home),random).sort((a,b)=>work.get(b)-work.get(a))){
+   // Guarantee primary-panel coverage. Optional habitats enter a weighted
+   // without-replacement race against the source-derived exploration time,
+   // not a hard count quota. All remain eligible for shared/local visits.
+   const memory=priorMemory(history.get(file+'|'+viewport+'|'+theme),model.activity);
+   const primary=surfaces.filter(s=>s.entry.primary&&!s.home);
+   const optional=surfaces.filter(s=>!s.entry.primary&&!s.home);
+   const accumulated=s=>Object.values(memory.baseline.visits).reduce((sum,visits)=>sum+exposure(visits,s),0);
+   const weighted=optional.map(s=>({s,priority:-Math.log(Math.max(Number.MIN_VALUE,random()))*(1+accumulated(s))*(work.get(s)+model.restTime)/interest(s,null,model.activity)})).sort((a,b)=>a.priority-b.priority);
+   const horizonWork=primary.reduce((sum,s)=>sum+work.get(s),0)+count*(model.socialDwell+model.restTime);
+   const selected=[...primary];let optionalWork=0;
+   for(const {s} of weighted){const cost=(work.get(s)+model.restTime)/visibilityPrior(s);if(optionalWork+cost>horizonWork)continue;selected.push(s);optionalWork+=cost;}
+   // Balance actual coverage work; the assignment is not a territory.
+   for(const surface of shuffle(selected,random).sort((a,b)=>work.get(b)-work.get(a))){
     if(!count)break;
     let best=0;for(let i=1;i<count;i++)if(loads[i]<loads[best])best=i;
     sets[best].add(surface);loads[best]+=work.get(surface);
    }
-   const memory=priorMemory(history.get(file+'|'+viewport+'|'+theme),model.activity);
    const identities=explorerIdentities(sets,model.activity),visitsFor=id=>memory.baseline.visits[id];
    const visited=new Map(homes.map(s=>[s,1])),social=new Set(hubCandidates);
    // Sequential sampling, rather than the exponential partition over
@@ -1307,7 +1281,7 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
      if(!costs.length)continue;
      const min=Math.min(...costs),potential=Math.log1p(socialActions.length);
      const related=walk.reduce((sum,s)=>sum+affinity(s,candidate,model.activity),0)/Math.max(1,walk.length);
-     const weight=potential*Math.exp(candidate.activity.rank-.5+related-min/(interactionTime+model.restTime))/(history.get(candidate)*(1+exposure(visitsFor(actor),candidate)));
+     const weight=potential*visibilityPrior(candidate)*Math.exp(candidate.activity.rank-.5+related-min/(interactionTime+model.restTime))/(history.get(candidate)*(1+exposure(visitsFor(actor),candidate)));
      candidates.push({candidate,costs,min,weight});
     }
     return {candidates,stop:{weight:workload/(interactionTime+model.restTime)}};
@@ -1387,10 +1361,10 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
    const horizon=Math.max(manifest.clips.idle_special.duration+model.restTime,...routes.map(r=>Math.max(r.duration,r.alternative?.duration??0)));
    const residents=homes.map(home=>{
     const stream=randomStream(seed+'|resident|'+home.role),{geometry:g,home:spawn,w}=home;
-    const domain=surfaces.filter(s=>s!==home&&!s.home&&!s.entry.depth&&s.territory===home.territory);
+    const domain=surfaces.filter(s=>s!==home&&!s.home&&s.territory===home.territory);
     const walk=home.role==='cosmos'?[]:explore(domain,home,stream,horizon,home.role);
     if(walk.length)return buildTimeline([home,...walk],gapDuration,manifest.clips,stream,hub,model,{startPhase:0,residentHome:home});
-    const region={spawn,lo:Math.min(spawn.x,Math.max(g.halfWidth,2*g.radius)),hi:Math.max(spawn.x,Math.min(w-g.halfWidth,w-2*g.radius))};
+    const region={spawn,lo:Math.min(spawn.x,g.lo+g.halfWidth),hi:Math.max(spawn.x,g.hi-g.halfWidth)};
     return buildTimeline([{...home,region}],gapDuration,manifest.clips,stream,hub,model,{startPhase:0,minDuration:horizon,residentHome:home});
    });
    routes.unshift(...residents);
@@ -1422,13 +1396,23 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
     const used=actorClips(actors);
     jobs.push({name,input:hash(JSON.stringify([naiwaSignature,s.input,manifest.unit,motionHash,appearanceHash,used.map(n=>[n,manifest.clips[n]]),actors,duration,textureLinks])),render:async()=>overlay(s.svg,s,actors,duration,manifest,atlas,theme,motion,programs,Object.keys(textureLinks).length?resolveWardrobe(textureLinks,await wardrobe()):{})});
    }
-   worlds.push({file,viewport,theme,eligible,graph,activeSurfaces:surfaces.length,surfaceTopology:surfaces.map(s=>({id:nodeId(s.entry),file:s.name,transport:s.entry.transport,source:s.entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme)?.name??null,label:s.entry.label??null,territory:s.territory,role:s.role,activity:s.activity,depth:s.entry.depth,dimensions:[s.w,s.h],size:s.size,displayBodyPixels:policy.readingPixels[viewport],texturePixelNeed:policy.readingPixels[viewport]*naiAppearance.raster.devicePixelRatio/manifest.unit,ledge:s.ledge})),demography:{expected:demography.expected,residents:demography.resident,explorers:demography.explorers,probabilities:demography.probabilities},meetingSites:meetingSiteCount,gatheringCapacities,sharedDestinations,target,population:members.length,duration:precision(duration),socialScore:precision(socialSeconds),encounters,reactions,relationships:colony.relationships,idle:colony.idle,memory:colony.memory,radius,distribution,members:members.map(a=>({id:a.id,identity:a.identity,anchored:a.startPhase!==undefined,role:a.role,home:a.home,duration:precision(duration),phase:precision(a.phase),start:a.start,perches:a.perches,speed:a.speed,rest:a.rest,route:a.plan.map(p=>p.name),portals:a.portals})),perches:members.reduce((n,v)=>n+v.perches,0),surfaces:all});
+   worlds.push({file,viewport,theme,eligible,graph,activeSurfaces:surfaces.length,visitedSurfaces:actorsBySurface.size,surfaceTopology:surfaces.map(s=>({id:nodeId(s.entry),file:s.name,transport:s.entry.transport,source:s.entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme)?.name??null,label:s.entry.label??null,territory:s.territory,role:s.role,visited:actorsBySurface.has(s.name),activity:s.activity,depth:s.entry.depth,dimensions:[s.w,s.h],size:s.size,displayBodyPixels:policy.readingPixels[viewport],texturePixelNeed:policy.readingPixels[viewport]*naiAppearance.raster.devicePixelRatio/manifest.unit,ledge:s.ledge})),demography:{expected:demography.expected,residents:demography.resident,explorers:demography.explorers,probabilities:demography.probabilities},meetingSites:meetingSiteCount,gatheringCapacities,sharedDestinations,target,population:members.length,duration:precision(duration),socialScore:precision(socialSeconds),encounters,reactions,relationships:colony.relationships,idle:colony.idle,memory:colony.memory,radius,distribution,members:members.map(a=>({id:a.id,identity:a.identity,anchored:a.startPhase!==undefined,role:a.role,home:a.home,duration:precision(duration),phase:precision(a.phase),start:a.start,perches:a.perches,speed:a.speed,rest:a.rest,route:a.plan.map(p=>p.name),portals:a.portals})),perches:members.reduce((n,v)=>n+v.perches,0),surfaces:all});
 
   }
   let cursor=0;const parts=[];
   for(const entry of entries){
    const variants=replacements.get(entry);
-   if(!variants||variants.length!==viewports.length*appearance.length)continue;
+   if(!variants)continue;
+   // Selection can differ across responsive worlds. Supply an existing
+   // authored asset for an unvisited view instead of dropping all visits.
+   for(const viewport of viewports)for(const theme of appearance){
+    if(variants.some(v=>v.viewport===viewport&&v.theme===theme))continue;
+    const original=entry.variants?.find(v=>v.viewport===viewport&&v.theme===theme);
+    if(original){variants.push(original);continue;}
+    const name='naiwa-unvisited.svg';
+    if(!jobs.some(j=>j.name===name))jobs.push({name,input:hash('empty-habitat'),render:async()=>makeSvg(1,1,'','')});
+    variants.push({name,viewport,theme});
+   }
    parts.push(markup.slice(cursor,entry.at),surfaceMarkup(entry,variants));cursor=entry.end;
   }
   parts.push(markup.slice(cursor));
