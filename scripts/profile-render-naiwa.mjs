@@ -60,8 +60,9 @@ function visibleSurfaces(markup,byName,seed){
    if(t?.cell!=null)collect({at:t.cell,end:t.cell,depth:t.depth,transport:'native',sourceAt:t.at,sourceEnd:at,label:markup.slice(t.cell,at).match(/\balt="([^"]+)"/)?.[1]??null});
    continue;
   }
-  // A native table owns its boundary; its 1px width anchors and tiny
-  // metadata glyphs cannot become independent physical surfaces.
+  // A native table is the sole habitat for its contents. Nested pictures
+  // retain their authored geometry, links and baseline alignment.
+  if(tables.length)continue;
   const variants=pictureVariants(tag),img=tag.match(/<img\b[^>]*>/)?.[0]||'';
   if(!variants||variants.some(v=>!byName.has(v.name))||!(/\balt="[^"]+"/.test(img)))continue;
   // Fixed-height inline badges are native navigation/link controls, not
