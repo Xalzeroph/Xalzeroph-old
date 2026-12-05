@@ -293,6 +293,32 @@ def over(rgb,alpha,color,coverage):
     rgb=(color*coverage[...,None]+rgb*(alpha*(1-coverage))[...,None])/np.maximum(a[...,None],1e-7)
     return rgb,a
 
+def fitted_cross_section(u,t,skin,body):
+    # Recover the transverse silhouette in material coordinates. One
+    # longitudinal bin per logical source pixel, with interpolated radii.
+    # Restrict the measurements to the anatomical torso, not the head or
+    # distal limbs. Both sides retain their independently observed widths.
+    eligible=skin&(body>.25)
+    if not eligible.any():return u,body
+    v=t[eligible];q=u[eligible]
+    lower,upper=float(v.min()),float(v.max())
+    bins=max(2,math.ceil((upper-lower)*unit))
+    centers=np.linspace(lower,upper,bins,dtype=np.float32)
+    ix=np.clip(np.rint((v-lower)/max(upper-lower,1e-6)*(bins-1)).astype(np.int32),0,bins-1)
+    left=np.full(bins,np.inf,np.float32);right=np.full(bins,-np.inf,np.float32)
+    np.minimum.at(left,ix,q);np.maximum.at(right,ix,q)
+    valid=np.isfinite(left)&np.isfinite(right)
+    left=np.interp(centers,centers[valid],left[valid]).astype(np.float32)
+    right=np.interp(centers,centers[valid],right[valid]).astype(np.float32)
+    # Smooth the sampled contour in the native material grid, not over
+    # animation time or across the foreground silhouette.
+    for edge in (left,right):
+        edge[:]=cv2.GaussianBlur(edge.reshape(1,-1),(0,0),1).ravel()
+    l=np.interp(t,centers,left);r=np.interp(t,centers,right)
+    middle=(l+r)*.5;half=np.maximum((r-l)*.5,1/unit)
+    fitted=((u-middle)/half).astype(np.float32)
+    return fitted,body
+
 def surface(im,pose,density):
     # Geometry, native shading and foreground segmentation are a shared
     # observation. All outfits consume the same surface and depth ordering.
@@ -303,6 +329,7 @@ def surface(im,pose,density):
     u,t,support=np.moveaxis(field,-1,0)
     support=np.clip(support,0,1)
     skin=alpha>.5
+    fitted,body=fitted_cross_section(u,t,skin,support)
     # A source-guided watershed separates thick torso from thin extremities.
     # Markers come from the measured body field and distance ridges, never
     # from the clip name or the role. Its boundaries follow native shading.
@@ -347,7 +374,7 @@ def surface(im,pose,density):
     # The source illumination supplies the local light direction.
     direction=np.array([float(lightX[core].mean()),float(lightY[core].mean())]) if core.any() else np.zeros(2)
     direction/=max(float(np.linalg.norm(direction)),1e-6)
-    return dict(native=native,alpha=alpha,u=u,t=t,support=support,occlusion=occlusion,
+    return dict(native=native,alpha=alpha,u=u,t=t,support=support,occlusion=occlusion,fitted=fitted,body=body,
         scale=scale,lighting=lighting,direction=direction,compression=compression,
         ux=ux,uy=uy,stretch=stretch)
 
@@ -359,38 +386,72 @@ def dress(im,role,pose,palette,density,observed):
     # The color concentration comes from the actual grouped language
     # distribution. The authored identity is a single prior observation.
     base=255*linear_to_srgb(mix(srgb_to_linear(np.asarray(spec['base'])/255),srgb_to_linear(np.asarray(palette[:3])/255),palette[3]/(1+palette[3]))) if palette else spec['base']
+    garment=None
     for layer in spec['layers']:
         m=style['materials'][layer['material']]
+        wrap=layer.get('wrap',False)
+        mount=layer.get('mount','body')
+        material_u=observed['fitted'] if wrap or mount!='body' else u
+        material_support=np.maximum(support,smooth(.25,.8,observed['body'])) if wrap else support
         visibility=1-layer['front']*(1-pose['front'])
         # Separate the material cut from the native foreground mask.
         # A one-pixel signed-distance antialias ramp is sampled on the
         # master raster rather than using a body-sized blurred edge.
-        cut=shape_field(layer['shape'],u,t,pose['front'])
-        region=(cut>.5)&(support>.5)&(alpha>.5)
+        cut=shape_field(layer['shape'],material_u,t,pose['front'])
+        region=(cut>.5)&(material_support>.5)&(alpha>.5)
         if not region.any():continue
-        inner=cv2.distanceTransform(region.astype(np.uint8),cv2.DIST_L2,5)
-        outer=cv2.distanceTransform((~region).astype(np.uint8),cv2.DIST_L2,5)
-        signed=inner-outer
-        coverage=smooth(-1,1,signed)*occlusion*alpha*visibility
-        nominal=np.clip(cut*support*visibility,0,1)
+        # Evaluate the continuous cut and anatomical fields at their
+        # local pixel footprint. Binary contours are used for extrusion,
+        # not as the final raster boundary.
+        def antialias(field):
+            gx,gy=grad(field)
+            return smooth(-.5,.5,(field-.5)/np.maximum(np.hypot(gx,gy),np.finfo(np.float32).eps))
+        coverage=antialias(cut)*antialias(material_support)*occlusion*alpha*visibility
+        if mount=='garment' and garment is not None:coverage*=garment
+        nominal=np.clip(cut*material_support*visibility,0,1)
         seed=coverage>.45
         if not seed.any():continue
         # Ease is proportional to the observed body scale and material
         # construction. Only connected cloth edges may extend off the body.
         thickness=max(.5,m['thickness']*scale)
         ease=m['ease']*scale
-        outer=cv2.distanceTransform((~seed).astype(np.uint8),cv2.DIST_L2,5)
-        inside=cv2.distanceTransform(seed.astype(np.uint8),cv2.DIST_L2,5)
-        edge=smooth(ease+.5,max(0.,ease-.5),outer)
+        # The extrusion uses a single distance transform per cut.
         # Extend only a continuous textile edge. The native foreground
         # remains in front, while a narrow fabric hem may leave the skin.
-        coverage=np.maximum(coverage,edge*(1-alpha)*nominal)
+        # A fitted garment has its own visible silhouette. Extend from
+        # the connected cut edge into transparent space only, transporting
+        # material coordinates and light from the nearest covered texel.
+        # This cannot paint across a native foreground limb.
+        if wrap:
+            outer,labels=cv2.distanceTransformWithLabels((~seed).astype(np.uint8),cv2.DIST_L2,5,labelType=cv2.DIST_LABEL_PIXEL)
+            yy,xx=np.nonzero(seed)
+            count=int(labels.max())+1
+            lookup_x=np.zeros(count,np.int32);lookup_y=np.zeros(count,np.int32)
+            lookup_x[labels[yy,xx]]=xx;lookup_y[labels[yy,xx]]=yy
+            shell=smooth(ease+thickness+.5,max(0.,ease+thickness-.5),outer)*(1-alpha)*visibility
+            coverage=np.maximum(coverage,shell)
+            sy,sx=lookup_y[labels],lookup_x[labels]
+            outside=(alpha<.5)&(shell>0)
+            U=np.where(outside,material_u[sy,sx],material_u)
+            T=np.where(outside,t[sy,sx],t)
+            light=np.where(outside,lighting[sy,sx],lighting)
+        else:
+            outer=cv2.distanceTransform((~seed).astype(np.uint8),cv2.DIST_L2,5)
+            edge=smooth(ease+.5,max(0.,ease-.5),outer)
+            coverage=np.maximum(coverage,edge*(1-alpha)*nominal)
+            U,T,light=material_u,t,lighting
+        if mount=='garment' and garment is not None:coverage=np.minimum(coverage,garment)
         coverage=np.clip(coverage,0,1)
+        if wrap:garment=coverage.copy()
+        # Thickness belongs to the garment's new silhouette, rather
+        # than the original skin cut. The bevel exposes the hem edge.
+        seed=coverage>.45
+        inside=cv2.distanceTransform(seed.astype(np.uint8),cv2.DIST_L2,5)
         edgeRelief=1-np.exp(-inside/max(thickness,1e-5))
-        wave=np.sin(2*math.pi*(t*(3+m['weave']*.13)+.37*u))
+        wave=np.sin(2*math.pi*(T*(3+m['weave']*.13)+.37*U))
         # Real fabric gathers more strongly under compressive strain; an
         # amplitude-limited second harmonic prevents a stamped sine pattern.
-        wrinkle=wave+.27*np.sin(2*math.pi*(t*(5+m['weave']*.17)-.65*u))
+        wrinkle=wave+.27*np.sin(2*math.pi*(T*(5+m['weave']*.17)-.65*U))
         fold=thickness*m['fold']*compression*wrinkle*edgeRelief
         height=thickness*edgeRelief+fold
         gx,gy=grad(height)
@@ -402,11 +463,18 @@ def dress(im,role,pose,palette,density,observed):
         # Material-scale weave is stable in UV coordinates and attenuated
         # automatically when its local screen sampling would alias.
         frequency=m['weave']
-        detail=np.cos(2*math.pi*u*frequency)*np.cos(2*math.pi*t*frequency*2)
-        footprint=frequency*np.maximum(np.hypot(ux,uy),2*stretch)
+        detail=np.cos(2*math.pi*U*frequency)*np.cos(2*math.pi*T*frequency*2)
+        dux,duy=grad(U) if wrap or mount!='body' else (ux,uy)
+        footprint=frequency*np.maximum(np.hypot(dux,duy),2*stretch)
         weave=detail*np.exp(-2*footprint**2)*(.06*m['roughness'])
-        pigment=pattern_color(base if layer['color']=='base' else layer['color'],layer['pattern'],u,t)/255
-        shade=np.clip(lighting*(.63+.37*diffuse)*(1+weave)-.13*seam+.045*hem,.22,1.55)
+        pigment=pattern_color(base if layer['color']=='base' else layer['color'],layer['pattern'],U,T)/255
+        if wrap:
+            # Fabric bridges minor skin detail; low-frequency anatomical
+            # shading survives while the garment's own folds supply relief.
+            blur=lambda a:cv2.GaussianBlur(a,(0,0),max(.5,thickness))
+            broad=blur(light*coverage)/np.maximum(blur(coverage),np.finfo(np.float32).eps)
+            light=np.where(coverage>0,broad,light)
+        shade=np.clip(light*(.63+.37*diffuse)*(1+weave)-.13*seam+.045*hem,.22,1.55)
         cloth=np.clip(pigment*shade[...,None]+(m['sheen']*.12*gloss+.045*seam)[...,None],0,1)
         # The raised seam casts a contact shadow onto the body or underlying
         # fabric. The garment is composited as a volume, not as a skin decal.

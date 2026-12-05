@@ -86,10 +86,11 @@
             "type": "panel",
             "t": [
               0.22,
-              0.77
+              0.89
             ],
-            "w": 1.05,
-            "opening": 0.22
+            "w": 1.08,
+            "opening": 0.22,
+            "taper": 0.1
           },
           "material": "soft",
           "pattern": [
@@ -108,7 +109,8 @@
               "strength": 0.85
             }
           ],
-          "front": 0
+          "front": 0,
+          "wrap": true
         },
         {
           "color": [
@@ -129,7 +131,8 @@
           },
           "material": "ribbon",
           "pattern": [],
-          "front": 0
+          "front": 0,
+          "mount": "garment"
         }
       ],
       "crown": {
@@ -272,10 +275,11 @@
             "type": "panel",
             "t": [
               0.27,
-              0.84
+              0.96
             ],
-            "w": 1.06,
-            "opening": 0
+            "w": 1.08,
+            "opening": 0,
+            "taper": 0.1
           },
           "material": "woven",
           "pattern": [
@@ -304,7 +308,8 @@
               ]
             }
           ],
-          "front": 0
+          "front": 0,
+          "wrap": true
         },
         {
           "color": [
@@ -325,7 +330,8 @@
           },
           "material": "ribbon",
           "pattern": [],
-          "front": 1
+          "front": 1,
+          "mount": "garment"
         },
         {
           "color": [
@@ -345,7 +351,8 @@
           },
           "material": "tailored",
           "pattern": [],
-          "front": 1
+          "front": 1,
+          "mount": "garment"
         },
         {
           "color": [
@@ -366,7 +373,8 @@
           },
           "material": "metal",
           "pattern": [],
-          "front": 1
+          "front": 1,
+          "mount": "garment"
         }
       ]
     },
@@ -506,14 +514,16 @@
             "type": "panel",
             "t": [
               0.23,
-              0.79
+              0.91
             ],
-            "w": 1.04,
-            "opening": 0.24
+            "w": 1.08,
+            "opening": 0.24,
+            "taper": 0.1
           },
           "material": "tailored",
           "pattern": [],
-          "front": 0
+          "front": 0,
+          "wrap": true
         },
         {
           "color": [
@@ -534,7 +544,8 @@
           },
           "material": "ribbon",
           "pattern": [],
-          "front": 0
+          "front": 0,
+          "mount": "garment"
         },
         {
           "color": [
@@ -551,7 +562,8 @@
           },
           "material": "metal",
           "pattern": [],
-          "front": 1
+          "front": 1,
+          "mount": "garment"
         }
       ],
       "crown": {
@@ -751,14 +763,16 @@
             "type": "panel",
             "t": [
               0.43,
-              0.79
+              0.91
             ],
-            "w": 0.74,
-            "opening": 0
+            "w": 1.08,
+            "opening": 0,
+            "taper": 0.1
           },
           "material": "woven",
           "pattern": [],
-          "front": 0
+          "front": 0,
+          "wrap": true
         },
         {
           "color": "base",
@@ -775,7 +789,8 @@
           },
           "material": "woven",
           "pattern": [],
-          "front": 0
+          "front": 0,
+          "mount": "fitted"
         },
         {
           "color": [
@@ -794,7 +809,8 @@
           },
           "material": "tailored",
           "pattern": [],
-          "front": 1
+          "front": 1,
+          "mount": "garment"
         },
         {
           "color": [
@@ -811,7 +827,8 @@
           },
           "material": "metal",
           "pattern": [],
-          "front": 1
+          "front": 1,
+          "mount": "garment"
         },
         {
           "color": [
@@ -828,7 +845,8 @@
           },
           "material": "metal",
           "pattern": [],
-          "front": 1
+          "front": 1,
+          "mount": "garment"
         }
       ],
       "crown": {
@@ -913,14 +931,16 @@
             "type": "panel",
             "t": [
               0.29,
-              0.79
+              0.91
             ],
-            "w": 0.99,
-            "opening": 0
+            "w": 1.08,
+            "opening": 0,
+            "taper": 0.1
           },
           "material": "tailored",
           "pattern": [],
-          "front": 0
+          "front": 0,
+          "wrap": true
         },
         {
           "color": [
@@ -940,7 +960,8 @@
           },
           "material": "woven",
           "pattern": [],
-          "front": 1
+          "front": 1,
+          "mount": "garment"
         },
         {
           "color": [
@@ -957,7 +978,8 @@
           },
           "material": "ribbon",
           "pattern": [],
-          "front": 1
+          "front": 1,
+          "mount": "garment"
         },
         {
           "color": [
@@ -974,7 +996,8 @@
           },
           "material": "metal",
           "pattern": [],
-          "front": 1
+          "front": 1,
+          "mount": "garment"
         }
       ]
     }
