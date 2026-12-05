@@ -308,8 +308,8 @@ function buildMotionGraph(clips,motion,stats){
   const f=motion.clips[name].features;
   return {name,reverse,start:f[reverse?f.length-1:0],end:f[reverse?0:f.length-1],duration:clips[name].duration,activity:stats.get(name).activity};
  };
- const rest=Object.keys(clips).filter(n=>clips[n].unique===1).map(n=>endpoint(n));
- const native=Object.keys(clips).filter(n=>!['crawl','crawl_up','crawl_down'].includes(n)).map(n=>endpoint(n));
+ const rest=Object.keys(clips).filter(n=>clips[n].unique===1&&!clips[n].source).map(n=>endpoint(n));
+ const native=Object.keys(clips).filter(n=>!clips[n].source&&!['crawl','crawl_up','crawl_down'].includes(n)).map(n=>endpoint(n));
  const steps=Object.values(motion.clips).flatMap(c=>c.features.slice(1).map((v,i)=>d(v,c.features[i]))).filter(x=>x>0).sort((a,b)=>a-b);
  const tolerance=median(steps),transitionLimit=steps[Math.floor((steps.length-1)*.9)];
  const isRest=f=>rest.some(r=>d(f,r.start)<=tolerance);
@@ -357,6 +357,8 @@ function buildMotionGraph(clips,motion,stats){
  const low=median([...stats.values()].filter(v=>v.activity>0).map(v=>v.activity));
  const loopable=new Set(native.filter(n=>n.activity<=low&&d(n.start,n.end)<=tolerance).map(n=>n.name));
  const social=new Map(rest.map(r=>[r.name,groups(r.start,r.end).filter(g=>g.activity>0&&g.seam<=tolerance)]));
+ const transitions=clips.lie_down.duration+clips.rise_from_rest.duration;
+ social.set('rest_prone',social.get('idle_belly').map(g=>({...g,sequence:['rise_from_rest',...g.sequence,'lie_down'],duration:g.duration+transitions,activity:(g.activity*g.duration+stats.get('lie_down').activity*transitions)/(g.duration+transitions)})));
  return {gestures,loopable,social,tolerance,transitionLimit,nodes:nodes.length};
 }
 function motionModel(clips,motion,unit){
@@ -388,7 +390,7 @@ function motionModel(clips,motion,unit){
  const bodySpeed=(clips.crawl.w/unit)/gaitPeriod;
  const graph=buildMotionGraph(clips,motion,stats),groups=graph.gestures;
  const lowActivity=median([...stats.values()].filter(v=>v.activity>0).map(v=>v.activity));
- const restSamples=[...stats.values()].filter(v=>v.activity>0&&v.activity<=lowActivity).map(v=>v.duration);
+ const restSamples=[...stats.entries()].filter(([n,v])=>!clips[n].source&&v.activity>0&&v.activity<=lowActivity).map(([,v])=>v.duration);
  const restTime=median(restSamples),turnTime=gaitPeriod/4;
  const activities=groups.map(g=>g.activity),activityScale=Math.max(...activities,stats.get('crawl').activity,Number.EPSILON);
  const socialDwell=2*median(graph.social.get('idle_belly').map(g=>g.duration))+gaitPeriod;
@@ -530,7 +532,7 @@ function behavior(random,model,role){
   const horizon=model.restSamples[Math.floor(random()*model.restSamples.length)];
   const sequence=[],used=new Set(),pending=new Map();let elapsed=0;
   do{
-   const choices=sequence.length?model.groups.filter(g=>g.activity>0&&!used.has(g.index)&&g.duration<=horizon-elapsed):model.groups;
+   const choices=sequence.length?model.groups.filter(g=>g.activity>0&&!used.has(g.index)&&g.duration<=horizon-elapsed):model.groups.filter(g=>g.activity>0);
    const candidate=weightedChoice(choices,g=>{
     const fatigue=1+g.activity/model.activityScale*(1-energy);
     const dose=g.activity*g.duration;
@@ -587,8 +589,13 @@ function buildTimeline(surfaces,gapDuration,clips,random,hub,model,{startPhase,m
   s.segments.push({clip,from,to,at:clock,duration,loop,reverse});clock+=duration;
   agent.update(duration,clip,from.x!==to.x||from.y!==to.y);
  };
- const play=(s,clip,p,hold=false,reverse=false)=>{
-  add(s,clip,p,p,hold?Math.max(agent.dwell(s),clips[clip].duration):clips[clip].duration,hold,reverse);
+ const play=(s,clip,p,reverse=false)=>{
+  add(s,clip,p,p,clips[clip].duration,false,reverse);
+ };
+ const lie=(s,p,duration)=>{
+  play(s,'lie_down',p);
+  add(s,'rest_prone',p,p,Math.max(clips.rest_prone.duration,duration),true);
+  play(s,'rise_from_rest',p);
  };
  const travel=(s,from,to)=>{
   const d=Math.hypot(to.x-from.x,to.y-from.y);
@@ -612,7 +619,7 @@ function buildTimeline(surfaces,gapDuration,clips,random,hub,model,{startPhase,m
      // Standing and frontal footage belongs to upright ground poses only.
      const p={...n.to,face:n.from.face};
      add(s,'crawl_up',n.from,p,clips.crawl_up.duration);
-     add(s,'idle_belly',p,n.to,model.turnTime,true);
+     add(s,'idle_belly',p,n.to,clips.idle_belly.duration);
      play(s,'crawl_down',n.to);
     }else{
      // Turn on a wall using the natural low-profile crawling silhouette.
@@ -627,11 +634,12 @@ function buildTimeline(surfaces,gapDuration,clips,random,hub,model,{startPhase,m
     if(n.from.face===n.to.face&&!hub.has(s.name)&&!agent.wantsRest(s))continue;
     const gaze=n.gaze===undefined?p:{...p,face:n.gaze};
     add(s,'crawl_up',p,gaze,clips.crawl_up.duration);perches++;
-    if(hub.has(s.name))add(s,'idle_belly',gaze,gaze,hub.get(s.name),true);
+    if(hub.has(s.name))lie(s,gaze,hub.get(s.name));
     for(const v of agent.choose(s)){
      const clip=typeof v==='string'?v:v.clip;
-     play(s,clip,gaze,model.graph.loopable.has(clip),typeof v==='object'&&v.reverse);
+     play(s,clip,gaze,typeof v==='object'&&v.reverse);
     }
+    if(!hub.has(s.name)&&agent.wantsRest(s))lie(s,gaze,agent.dwell(s));
     // Standing gestures already finish facing forward; native crawl-down
     // supplies the real frontal-to-side transition without a redundant spin.
     add(s,'crawl_down',gaze,n.to,clips.crawl_down.duration);
@@ -640,8 +648,8 @@ function buildTimeline(surfaces,gapDuration,clips,random,hub,model,{startPhase,m
  };
  if(residentHome&&walkPlan.length>1){
   const s=index.get(residentHome.name),idle={...s.home,face:1};
-  const restAtHome=()=>play(s,'idle_belly',idle,true);
-  restAtHome();
+  const restAtHome=()=>lie(s,idle,agent.dwell(s));
+  play(s,'idle_belly',idle);
   const leg=(target,enter)=>{
    const g=s.geometry,side=target.entry.at>s.entry.at?1:-1;
    const x=side>0?s.w-g.inset:g.inset,fx=side>0?g.hi:g.lo,angle=side>0?-90:90;
@@ -691,7 +699,8 @@ function buildTimeline(surfaces,gapDuration,clips,random,hub,model,{startPhase,m
    }
    if(departed)add(s,'crawl_up',current,idle,clips.crawl_up.duration);
   }
-  play(s,'idle_belly',idle,true);
+  if(!departed)for(const v of agent.choose(s))play(s,typeof v==='string'?v:v.clip,idle,typeof v==='object'&&v.reverse);
+  lie(s,idle,agent.dwell(s));
  }else{
   for(const {s,nodes,gap,portal} of circuit(walkPlan,gapDuration,random,model,meetings)){
    visit(s,nodes);
@@ -1020,22 +1029,24 @@ function collectWardrobe(actors,manifest,motion,demand,palettes){
  for(const actor of actors){
   const role=actor.role??'native';
   if(!groups.has(role))groups.set(role,new Map());
-  const clips=groups.get(role),{runs,actions}=footage(actor.segments,manifest,motion);
+  const sources=groups.get(role),{runs,actions}=footage(actor.segments,manifest,motion);
   const add=(name,frames)=>{
-   if(!clips.has(name))clips.set(name,new Set());
-   for(const frame of frames)clips.get(name).add(frame);
+   const source=manifest.clips[name].source??name;
+   if(!sources.has(source))sources.set(source,{names:new Set(),frames:new Set()});
+   const entry=sources.get(source);entry.names.add(name);
+   for(const frame of frames)entry.frames.add(frame);
   };
   for(const [j,v] of runs.entries())add(v.clip,actions[j].sequence);
   if(actor.anchored)add('idle_belly',manifest.clips.idle_belly.sequence);
  }
  const links={};
- for(const [role,clips] of groups){
-  for(const [name,frames] of clips){
+ for(const [role,sources] of groups){
+  for(const [name,{names,frames}] of sources){
    if(role==='native'&&frames.size>=manifest.clips[name].unique)continue;
    const indices=[...frames].sort((a,b)=>a-b),request={role,name,indices,palette:palettes[role]??null};
    const id=hash(JSON.stringify(request)).slice(0,24);
    if(!demand.has(id))demand.set(id,request);
-   (links[role]??={})[name]=id;
+   for(const alias of names)(links[role]??={})[alias]=id;
   }
  }
  return links;
@@ -1050,6 +1061,23 @@ export async function compileNaiwaWorld(ROOT,pages,jobs,assets,baseSignature,nai
   const b=Buffer.from(c.features,'base64'),stride=motion.featureSize/2;
   c.features=Array.from({length:b.length/stride},(_,i)=>Uint8Array.from({length:motion.featureSize},(_,j)=>j%2?b[i*stride+(j>>1)]&15:b[i*stride+(j>>1)]>>4));
  }
+ // Derive a prone hold and exact reversible transition from native crawl-down.
+ // The alpha centroid and vertical second moment locate the deepest settled pose.
+ const down=manifest.clips.crawl_down,desc=motion.clips.crawl_down,side=Math.sqrt(motion.featureSize/2);
+ let deepest=Infinity,settled=0;
+ for(const [i,feature] of desc.features.entries()){
+  let mass=0,energy=0;
+  for(let y=0;y<side;y++)for(let x=0;x<side;x++){const a=feature[y*side+x];mass+=a;energy+=a*(side-y)**2;}
+  const score=energy/Math.max(1,mass);
+  if(score<deepest){deepest=score;settled=i;}
+ }
+ const derive=(name,order)=>{
+  const sequence=order.map(i=>down.sequence[i]);
+  manifest.clips[name]={...down,source:'crawl_down',sequence,frames:sequence.length,unique:new Set(sequence).size};
+  motion.clips[name]={features:order.map(i=>desc.features[i]),knots:order.map((_,i)=>i),frames:order.length};
+ };
+ const descent=Array.from({length:settled+1},(_,i)=>i);
+ derive('lie_down',descent);derive('rest_prone',[settled]);derive('rise_from_rest',[...descent].reverse());
  for(const c of Object.values(motion.clips)){
   const f=c.features,n=f.length;
   c.loop=loopWindow(f);

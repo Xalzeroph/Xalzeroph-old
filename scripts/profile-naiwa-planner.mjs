@@ -8,7 +8,7 @@ export function radiusOf(clips,unit){
  return Math.max(...Object.values(clips).map(c=>Math.hypot(Math.max(Math.abs(c.x),Math.abs(c.x+c.w)),Math.max(Math.abs(c.y),Math.abs(c.y+c.h)))))/unit;
 }
 // One orientation authority shared by rendering and collision geometry.
-export const visualFacing=v=>v.clip==='crawl'||v.clip==='crawl_up'?v.from.face:v.clip==='crawl_down'?v.to.face:1;
+export const visualFacing=v=>v.clip==='crawl'||v.clip==='crawl_up'||v.clip==='rest_prone'||v.clip==='rise_from_rest'?v.from.face:v.clip==='crawl_down'||v.clip==='lie_down'?v.to.face:1;
 function clipEnvelopes(clips,unit,socialGraph){
  const values=Object.values(clips),left=Math.min(...values.map(c=>c.x)),top=Math.min(...values.map(c=>c.y)),right=Math.max(...values.map(c=>c.x+c.w)),bottom=Math.max(...values.map(c=>c.y+c.h));
  const pad=Math.ceil(unit/10);
@@ -268,8 +268,7 @@ function feasiblePhaseCells(route,members,total,radius,policy,indices,repulsion)
  return result;
 }
 function closeRoute(route,total,clips,policy){
- // Distribute time slack over existing stationary rest opportunities, not
- // a single long pause at the beginning of the world.
+ // Only genuine prone recovery can absorb periodic time slack.
  const delta=total-route.duration;
  if(delta<EPS)return;
  if(route.offscreenSlack){
@@ -278,7 +277,7 @@ function closeRoute(route,total,clips,policy){
   route.duration=total;return;
  }
  const all=route.plan.flatMap(s=>s.segments.map(v=>({s,v}))).sort((a,b)=>a.v.at-b.v.at);
- const slots=all.filter(({v})=>clips[v.clip].unique===1&&v.from.angle===v.to.angle&&v.from.x===v.to.x&&v.from.y===v.to.y&&v.from.face===v.to.face);
+ const slots=all.filter(({v})=>v.clip==='rest_prone'&&v.from.angle===v.to.angle&&v.from.x===v.to.x&&v.from.y===v.to.y&&v.from.face===v.to.face);
  if(!slots.length){
   const portal=route.portals?.at(-1);
   if(portal)portal.duration+=delta;

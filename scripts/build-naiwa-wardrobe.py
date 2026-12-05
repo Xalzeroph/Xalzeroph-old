@@ -1,7 +1,7 @@
 """Compile pose-registered wardrobe sprites from the selected native frames.
 
-The source body is not regenerated. Garment coordinates are measured in each
-frame's longitudinal/transverse body space; source luminance supplies shading.
+The source body is not regenerated. A temporally registered silhouette mesh
+carries garment materials; source luminance supplies shading.
 Only referenced frame indices are packed. A role atlas is a derived delivery
 artifact, not a second animation library.
 """
@@ -9,11 +9,12 @@ import base64
 import io
 import json
 import math
+from statistics import median
 import sys
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageChops, ImageStat
+from PIL import Image, ImageChops, ImageStat
 
 ROOT = Path(sys.argv[1])
 manifest = json.loads((ROOT / 'assets/naiwa/manifest.json').read_text(encoding='utf-8'))
@@ -140,74 +141,126 @@ def garment(role,u,t,side,palette):
     color=mix(color,(108,43,61),bow)
     return color,alpha
 
-def dress(im,role,palette):
-    lm=landmarks(im)
-    if lm is None:return im
-    pts,(hx,hy,cx,cy,ax,ay,bx,by,p0,extent,width,side)=lm
-    out=im.copy();pixels=out.load()
-    for x,y,R,G,B,A in pts:
-        u=((x-cx)*bx+(y-cy)*by)/width
-        t=((x-hx)*ax+(y-hy)*ay-p0)/extent
-        color,coverage=garment(role,u,t,side,palette)
-        # Preserve source shadows, fingers, face and the exact alpha contour.
-        lum=(R*3+G*6+B)/10
-        coverage*=smooth(68,116,lum)
-        if coverage<=0:continue
-        shade=.51+.62*min(1.,lum/225)
-        cloth=tuple(min(255,round(v*shade)) for v in color)
-        pixels[x,y]=(*mix((R,G,B),cloth,coverage*.96),A)
-    # External accessories are registered to the measured head, in the
-    # source frame's coordinate system, and clipped by the global envelope.
-    # The original head and eye pixels remain visible.
-    S=3;layer=Image.new('RGBA',(im.width*S,im.height*S));d=ImageDraw.Draw(layer)
-    def xy(u,v):return (round((hx+bx*u+ax*v)*S),round((hy+by*u+ay*v)*S))
-    def line(points,color,width=1):
-        d.line([xy(*p) for p in points],fill=color,width=max(1,round(width*S)),joint='curve')
-    def poly(points,color):d.polygon([xy(*p) for p in points],fill=color)
-    # Character accessories scale with the measured transverse body width.
-    r=max(2.2,width*.34)
-    if role=='cosmos':
-        # Open silver arc and a star on the crest, not a helmet or spacesuit.
-        line([(math.cos(a)*r*1.25,-r*.70+math.sin(a)*r*.32) for a in [i*math.pi/12 for i in range(13)]],(204,215,238,235),.8)
-        poly([(r*1.03,-r*1.15),(r*1.16,-r*.8),(r*1.48,-r*.70),(r*1.16,-r*.57),(r*1.03,-r*.23),(r*.9,-r*.57),(r*.58,-r*.70),(r*.9,-r*.8)],(224,219,244,245))
-    elif role=='impact':
-        # Small open laurel, gold leaves outside the eyes.
-        for sign in (-1,1):
-            line([(sign*r*.45,-r*.30),(sign*r*.85,-r*.65),(sign*r*1.02,-r*1.06)],(172,119,35,255),.8)
-            for k in range(3):
-                u=sign*r*(.48+k*.19);v=-r*(.33+k*.25)
-                poly([(u,v),(u+sign*r*.38,v-r*.23),(u+sign*r*.16,v+r*.11)],(238,198,86,255))
-    elif role=='evolution':
-        line([(0,-r*.10),(0,-r*.92)],(58,104,44,255),1.15)
-        poly([(0,-r*.58),(-r*.78,-r*1.14),(-r*.75,-r*.55)],(116,163,77,255))
-        poly([(0,-r*.68),(r*.83,-r*1.17),(r*.63,-r*.48)],(76,134,55,255))
-    elif role=='works':
-        # Pen clipped to the shirt (wearable, never a floating prop).
-        u=width*.44;v=extent*.42
-        line([(u,v),(u,v+extent*.13)],(211,218,220,240),.9)
-    elif role=='about':
-        # Fine lapel pin, no tall hat that obscures the face.
-        u=-width*.39;v=extent*.37
-        poly([(u,v-1.5),(u+1.5,v),(u,v+1.5),(u-1.5,v)],(217,189,121,255))
-    return Image.alpha_composite(out,layer.resize(im.size,Image.Resampling.LANCZOS))
+# A single deformable material field per source frame, reused by all roles.
+# The local transverse sections follow the body silhouette instead of applying
+# a global affine decal. Temporal landmarks use adjacent native frames, never
+# the sparsely sampled delivery order.
+frames={}
+observations={}
+fields={}
 
-# Cache every registered garment frame once, independent of the number of
-# surfaces or responsive variants requesting it.
-dressed={}
-def registered(role,name,i,palette=None):
-    c=clips[name]
-    key=(role,tuple(palette or []),c['file'],i)
-    if key in dressed:return dressed[key]
-    if role=='native':
-        value=(native_frame(c,i),c['x'],c['y'])
-    else:
+def prepared(c,i):
+    key=(c['file'],i)
+    if key not in frames:
         x=max(left,c['x']-pad);y=max(top,c['y']-pad)
         X=min(right,c['x']+c['w']+pad);Y=min(bottom,c['y']+c['h']+pad)
         frame=Image.new('RGBA',(X-x,Y-y))
         frame.paste(native_frame(c,i),(c['x']-x,c['y']-y))
-        value=(dress(frame,role,palette),x,y)
-    dressed[key]=value
-    return value
+        frames[key]=(frame,x,y)
+    return frames[key]
+
+def observed(c,i):
+    key=(c['file'],i)
+    if key not in observations:observations[key]=landmarks(prepared(c,i)[0])
+    return observations[key]
+
+def material_field(c,i):
+    key=(c['file'],i)
+    if key in fields:return fields[key]
+    sample=observed(c,i)
+    if sample is None:return []
+    pts,pose=sample
+    # A centered three-frame robust estimate has no phase lag and rejects
+    # isolated eye / contour observations during a head turn.
+    neighbors=[observed(c,j) for j in range(max(0,i-1),min(c['unique'],i+2))]
+    valid=[v[1] for v in neighbors if v is not None]
+    hx,hy,cx,cy=[median(v[k] for v in valid) for k in range(4)]
+    dx,dy=cx-hx,cy-hy
+    length=math.hypot(dx,dy)
+    ax,ay=(dx/length,dy/length) if length else pose[4:6]
+    if ax*pose[4]+ay*pose[5]<0:ax,ay=pose[4:6]
+    bx,by=ay,-ax
+    projected=[(x,y,R,G,B,A,(x-hx)*ax+(y-hy)*ay,(x-cx)*bx+(y-cy)*by)
+               for x,y,R,G,B,A in pts]
+    lo=min(v[6] for v in projected);hi=max(v[6] for v in projected)
+    extent=max(1,hi-lo);count=max(2,math.ceil(extent)+1)
+    sections=[None]*count
+    for *_,p,q in projected:
+        k=min(count-1,round((p-lo)/extent*(count-1)))
+        v=sections[k]
+        sections[k]=(q,q) if v is None else (min(v[0],q),max(v[1],q))
+    # Interpolate missing sections in one linear pass. The silhouette
+    # itself is the local mesh authority.
+    rails=list(sections)
+    previous=None
+    for k,v in enumerate(sections):
+        if v is None:continue
+        if previous is None:
+            for j in range(k):rails[j]=v
+        else:
+            for j in range(previous+1,k):
+                f=(j-previous)/(k-previous)
+                rails[j]=tuple(a*(1-f)+b*f for a,b in zip(sections[previous],v))
+        previous=k
+    for j in range(previous+1,count):rails[j]=sections[previous]
+    rails=[tuple(sum(rails[j][axis] for j in range(max(0,k-1),min(count,k+2)))/len(range(max(0,k-1),min(count,k+2))) for axis in (0,1)) for k in range(count)]
+    side=median(v[-1] for v in valid)
+    data=[]
+    for x,y,R,G,B,A,p,q in projected:
+        t=(p-lo)/extent;z=t*(count-1);k=min(count-2,int(z));f=z-k
+        a=rails[k][0]*(1-f)+rails[k+1][0]*f
+        b=rails[k][1]*(1-f)+rails[k+1][1]*f
+        u=(2*q-a-b)/max(2,b-a)
+        lum=(R*3+G*6+B)/10
+        # Keep facial features, hands and original contour/occlusion intact.
+        coverage=smooth(.19,.31,t)*smooth(68,116,lum)
+        shade=.51+.62*min(1.,lum/225)
+        if coverage>0:data.append((x,y,(R,G,B),A,u,t,side,coverage,shade))
+    fields[key]=data
+    return data
+
+def ornament(role,u,t,side,color,coverage):
+    # Wearable details are part of the material, not a separate floating
+    # screen-space layer. They therefore deform with the seam and disappear
+    # behind the silhouette together with the garment.
+    if role=='works':
+        pen=band(t,.38,.58,.015)*smooth(.075,.035,abs(u-.43))
+        return mix(color,(218,225,229),pen)
+    if role=='about':
+        pin=1-smooth(.075,.13,math.hypot(u+.38,(t-.37)*2.8))
+        return mix(color,(221,190,121),pin)
+    if role=='impact':
+        leaf=band(t,.30,.40,.025)*smooth(.22,.09,abs(abs(u)-.49))
+        return mix(color,(238,198,86),leaf)
+    if role=='evolution':
+        stem=band(t,.53,.66,.015)*smooth(.05,.02,abs(u))
+        leaf=(1-smooth(.11,.20,math.hypot(abs(u)-.11,(t-.55)*3.5)))
+        return mix(color,(190,215,143),max(stem,leaf))
+    return color
+
+def dress(c,i,role,palette):
+    im=prepared(c,i)[0]
+    out=im.copy();pixels=out.load()
+    for x,y,rgb,A,u,t,side,mask,shade in material_field(c,i):
+        color,coverage=garment(role,u,t,side,palette)
+        coverage*=mask
+        if coverage<=0:continue
+        color=ornament(role,u,t,side,color,coverage)
+        cloth=tuple(min(255,round(v*shade)) for v in color)
+        pixels[x,y]=(*mix(rgb,cloth,coverage*.96),A)
+    return out
+
+# Registered source coordinates and collision envelope are unchanged.
+dressed={}
+def registered(role,name,i,palette=None):
+    c=clips[name]
+    key=(role,tuple(palette or []),c['file'],i)
+    if key not in dressed:
+        if role=='native':dressed[key]=(native_frame(c,i),c['x'],c['y'])
+        else:
+            _,x,y=prepared(c,i)
+            dressed[key]=(dress(c,i,role,palette),x,y)
+    return dressed[key]
 
 def encode(item):
     key,request=item
