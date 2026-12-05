@@ -440,7 +440,7 @@ export function scheduleColony(routes,clips,unit,random,policy,surfaces,socialGr
    if(g.duration>window+EPS)continue;
    const key=JSON.stringify(g.sequence),exposure=(actorUse?.get(key)||0)+(pairUse?.get(key)||0);
    const coherence=reply?Math.min(g.activity,reply.activity)/Math.max(g.activity,reply.activity):1;
-   const rank=policy.activity.rank;
+   const rank=policy.surfaceActivity.get(slot.surface.name)??policy.activity.rank;
    const expression=Math.exp((rank-(1-rank))*g.activity/policy.activityScale);
    const weight=g.activity*g.duration*coherence*expression/(1+exposure);
    const score=Math.log(weight)-Math.log(-Math.log(Math.max(Number.EPSILON,random())));
