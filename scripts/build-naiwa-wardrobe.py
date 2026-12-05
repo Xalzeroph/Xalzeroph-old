@@ -93,9 +93,9 @@ FABRIC={
     'cosmos':(37,49,78),'works':(73,102,133),'contributions':(205,105,43),
     'impact':(130,37,57),'evolution':(83,119,66),'about':(62,68,82)
 }
-def garment(role,u,t,side):
+def garment(role,u,t,side,palette):
     """Return material RGB and coverage in body coordinates."""
-    base=FABRIC[role]
+    base=mix(FABRIC[role],palette,0.5) if palette else FABRIC[role]
     if role=='works':
         alpha=band(t,.30,.80,.045)*smooth(.96,.72,abs(u))
         # Dark warp and light weft intersect as a small woven plaid.
@@ -140,7 +140,7 @@ def garment(role,u,t,side):
     color=mix(color,(108,43,61),bow)
     return color,alpha
 
-def dress(im,role):
+def dress(im,role,palette):
     lm=landmarks(im)
     if lm is None:return im
     pts,(hx,hy,cx,cy,ax,ay,bx,by,p0,extent,width,side)=lm
@@ -148,7 +148,7 @@ def dress(im,role):
     for x,y,R,G,B,A in pts:
         u=((x-cx)*bx+(y-cy)*by)/width
         t=((x-hx)*ax+(y-hy)*ay-p0)/extent
-        color,coverage=garment(role,u,t,side)
+        color,coverage=garment(role,u,t,side,palette)
         # Preserve source shadows, fingers, face and the exact alpha contour.
         lum=(R*3+G*6+B)/10
         coverage*=smooth(68,116,lum)
@@ -194,9 +194,9 @@ def dress(im,role):
 # Cache every registered garment frame once, independent of the number of
 # surfaces or responsive variants requesting it.
 dressed={}
-def registered(role,name,i):
+def registered(role,name,i,palette=None):
     c=clips[name]
-    key=(role,c['file'],i)
+    key=(role,tuple(palette or []),c['file'],i)
     if key in dressed:return dressed[key]
     if role=='native':
         value=(native_frame(c,i),c['x'],c['y'])
@@ -205,7 +205,7 @@ def registered(role,name,i):
         X=min(right,c['x']+c['w']+pad);Y=min(bottom,c['y']+c['h']+pad)
         frame=Image.new('RGBA',(X-x,Y-y))
         frame.paste(native_frame(c,i),(c['x']-x,c['y']-y))
-        value=(dress(frame,role),x,y)
+        value=(dress(frame,role,palette),x,y)
     dressed[key]=value
     return value
 
@@ -213,7 +213,7 @@ def encode(item):
     key,request=item
     role,name,indices=request['role'],request['name'],request['indices']
     c=clips[name]
-    frames=[registered(role,name,i) for i in indices]
+    frames=[registered(role,name,i,request['palette']) for i in indices]
     # A shared contact-registered bounding rectangle, not independently
     # re-centered crops. Keep a transparent texel guard against filtering.
     bounds=[(im.getbbox(),x,y) for im,x,y in frames]
@@ -269,7 +269,7 @@ def encode(item):
 # Materialize shared source frames before parallel lossless encoding.
 # Worker count follows the available process resources and existing I/O policy.
 for request in demand.values():
-    for i in request['indices']:registered(request['role'],request['name'],i)
+    for i in request['indices']:registered(request['role'],request['name'],i,request['palette'])
 workers=min(len(demand) or 1,os.process_cpu_count() if hasattr(os,'process_cpu_count') else os.cpu_count() or 1,int(os.environ.get('UV_THREADPOOL_SIZE','4')))
 with ThreadPoolExecutor(max_workers=max(1,workers)) as pool:
     result=dict(pool.map(encode,demand.items()))

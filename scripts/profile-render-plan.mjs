@@ -6,17 +6,31 @@ import {detailIds,detailStem} from './profile-render-model.mjs';
 export function createRenderPlan({model,identity,panels,native,icons,octicons,sources}){
  const {D,I,R,C,P,observedHistory,topologyNodes,detailPages}=model;
  const jobs=[];
- const add=(name,input,render)=>jobs.push({name,input:hash(JSON.stringify(input)),render});
+ const names=new Map(R.map(v=>[v.name,v.fullName.toLowerCase()]));
+ const known=new Set([...names.values(),...C.repositories.map(v=>v.repository.toLowerCase())]);
+ const references=value=>{
+  const result=new Set(),stack=[value];
+  while(stack.length){
+   const v=stack.pop();
+   if(typeof v==='string'){
+    const url=v.match(/^https:\/\/github\.com\/([^/"?#\s]+)\/([^/"?#\s]+)/);
+    const id=url?(url[1]+'/'+url[2]).toLowerCase():names.get(v)??v.toLowerCase();
+    if(known.has(id))result.add(id);
+   }else if(v&&typeof v==='object')for(const x of Object.values(v))stack.push(x);
+  }
+  return [...result].sort();
+ };
+ const add=(name,input,render,repositories=[])=>jobs.push({name,input:hash(JSON.stringify(input)),render,repositories});
  // A recipe is parameterized by data dependencies and display variants.
  // The filename is also part of the key, so variants never alias.
  function surface(stem,data,render,domain=null,external=null){
-  const key=hash(JSON.stringify(data));
+  const key=hash(JSON.stringify(data)),repositories=references(data);
   for(const theme of Object.keys(themes))for(const mobile of [false,true])for(const locale of ['en','zh']){
    const name=(typeof stem==='function'?stem(locale):stem+'-'+locale)+'-'+(mobile?'mobile':'desktop')+'-'+theme+'.svg';
    add(name,[key,external?.[theme]],async()=>{
     const content=await render(locale,theme,mobile);
     return domain?panelFrame(content,theme,domain):content;
-   });
+   },repositories);
   }
  }
  surface('hero',[I.login,I.name,I.bio,sources.header],(l,t,m)=>identity.hero(l,m,t),null,sources['hero-art']);

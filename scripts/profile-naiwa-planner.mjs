@@ -117,10 +117,12 @@ function contact(a,b,policy){
  if(d>=reach)return null;
  return {d,weight:Math.max(0,Math.min(1,1-(d-limit)/(reach-limit))),exchange:policy.idle.has(a.clip)&&policy.idle.has(b.clip)};
 }
+const socialFactor=(name,policy)=>Math.exp((policy.surfaceActivity.get(name)??policy.activity.rank)-.5);
 function compare(A,B,policy){
  let social=0,exchange=0,shared=0;const encounters=[];
  for(const [surface,as] of A){
   const bs=B.get(surface);if(!bs)continue;
+  const factor=socialFactor(surface,policy);
   let i=0,j=0;
   while(i<as.length&&j<bs.length){
    const a=as[i],b=bs[j],lo=Math.max(a.a,b.a),hi=Math.min(a.b,b.b);
@@ -133,8 +135,8 @@ function compare(A,B,policy){
      if(overlap>0){
       const c=contact(a,b,policy);
       if(c){
-       social+=overlap*c.weight;
-       if(c.exchange)exchange+=overlap;
+       social+=overlap*c.weight*factor;
+       if(c.exchange)exchange+=overlap*factor;
        if(overlap>=policy.contactTime)encounters.push({surface,lo:from,hi:to,a,b,d:c.d});
       }
      }
@@ -190,7 +192,7 @@ function feasiblePhaseCells(route,members,total,radius,policy,indices,repulsion)
   if(b<=total)forbidden.push([a,b]);else forbidden.push([a,total],[0,b-total]);
  };
  for(const [name,as] of own){
-  const index=indices.get(name),prior=repulsion*(1-members.reduce((n,m)=>n+(m.initial?1/(1+Math.abs(index-m.initial.index)):0),0));
+  const factor=socialFactor(name,policy),index=indices.get(name),prior=repulsion*(1-members.reduce((n,m)=>n+(m.initial?1/(1+Math.abs(index-m.initial.index)):0),0));
   for(const a of as){
    const center=visibleSpan(a,true);if(!center)continue;
    events.push(...center);
@@ -208,8 +210,8 @@ function feasiblePhaseCells(route,members,total,radius,policy,indices,repulsion)
      let weight=-repulsion/total;
      const c=contact(a,b,policy);
      if(c){
-      weight+=c.weight/policy.gestureDuration;
-      if(c.exchange)weight+=1/policy.gestureDuration;
+      weight+=factor*c.weight/policy.gestureDuration;
+      if(c.exchange)weight+=factor/policy.gestureDuration;
      }
      overlap(a.visible,b.visible,weight);
     }
